@@ -1475,4 +1475,7 @@
     <string name="smart_model_failure_schedule">Android could not schedule the transfer</string>
     <string name="smart_model_failure_timeout">%1$s (timed out)</string>
     <string name="smart_model_scheduled">Waiting for Android to start the download</string>
+    <string name="viewer_motion_photo_play">Play motion photo</string>
+    <string name="viewer_motion_photo_stop">Stop motion photo</string>
+    <string name="viewer_motion_photo_failed">Could not play this motion photo</string>
 </resources>

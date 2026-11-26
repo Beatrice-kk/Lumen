@@ -12,6 +12,9 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.layout.onSizeChanged
 
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.source.ProgressiveMediaSource
+import androidx.media3.extractor.ExtractorsFactory
+import androidx.media3.extractor.jpeg.JpegExtractor
 import com.subhashh.lumen.data.vault.VaultDataSource
 import com.subhashh.lumen.ui.theme.LocalMotion
 import android.view.WindowManager
@@ -91,6 +94,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.withFrameNanos
@@ -391,7 +395,47 @@ fun ViewerScreen(
 
     SystemBarsVisibility(visible = chromeVisible || parked)
 
-    val player = rememberViewerPlayer(current)
+    val motionPhoto by produceState<android.net.Uri?>(null, current?.uri, current?.modified, inHidden) {
+        value = null
+        val item = current ?: return@produceState
+        if (!inHidden && com.subhashh.lumen.data.MotionPhotos.canPlay(context, item)) value = item.uri
+    }
+    var motionRequested by remember(current?.uri, current?.modified) { mutableStateOf(false) }
+    val motionAvailable = current != null && motionPhoto == current.uri
+    val playingMotion = motionRequested && motionAvailable && !parked && !motion.infoOpen &&
+        !pager.isScrollInProgress && !slideshow
+    LaunchedEffect(playingMotion, motionRequested) {
+        if (!playingMotion) motionRequested = false
+    }
+    LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { motionRequested = false }
+    val player = rememberViewerPlayer(current, playingMotion)
+    var motionFrame by remember(playingMotion, current?.uri) { mutableStateOf(false) }
+    DisposableEffect(player, playingMotion) {
+        val listener = object : Player.Listener {
+            override fun onRenderedFirstFrame() {
+                if (player?.currentMediaItem?.mediaId == MotionClipMediaId && !motionFrame) {
+                    motionFrame = true
+                    android.util.Log.i(MotionPlaybackTag, "First video frame rendered")
+                }
+            }
+
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                if (player?.currentMediaItem?.mediaId == MotionClipMediaId && playbackState == Player.STATE_ENDED) {
+                    motionRequested = false
+                    android.util.Log.i(MotionPlaybackTag, "Motion clip ended")
+                }
+            }
+
+            override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                if (player?.currentMediaItem?.mediaId != MotionClipMediaId) return
+                motionRequested = false
+                android.util.Log.w(MotionPlaybackTag, "Motion clip failed with ${error.errorCodeName}")
+                android.widget.Toast.makeText(context, R.string.viewer_motion_photo_failed, android.widget.Toast.LENGTH_SHORT).show()
+            }
+        }
+        if (playingMotion) player?.addListener(listener)
+        onDispose { if (playingMotion) player?.removeListener(listener) }
+    }
     LaunchedEffect(parked) {
         if (parked) {
             player?.pause()
@@ -609,8 +653,10 @@ fun ViewerScreen(
                         onZoomedChange = { zoomed = it },
                         onTap = toggleChrome,
                         liveText = if (isCurrent) liveText else null,
-                        onLongPress = { fraction, at, bounds -> cutOut(item, fraction, at, bounds) },
+                        onLongPress = if (playingMotion) null else { fraction, at, bounds -> cutOut(item, fraction, at, bounds) },
                         outline = outline?.takeIf { isCurrent && it.first == item.id }?.second,
+                        motionPlayer = player?.takeIf { isCurrent && playingMotion },
+                        showMotionFrame = motionFrame,
                         modifier = pageModifier,
                     )
                 }
@@ -675,6 +721,19 @@ fun ViewerScreen(
                             .onSizeChanged { bottomChromeHeight = it.height }
                             .padding(horizontal = 16.dp, vertical = 12.dp),
                     ) {
+                        if (motionAvailable && !motion.infoOpen) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                                com.subhashh.lumen.ui.components.GlassIconButton(
+                                    backdrop = backdrop,
+                                    icon = if (playingMotion) LumenIcons.Pause else LumenIcons.Play,
+                                    contentDescription = stringResource(
+                                        if (playingMotion) R.string.viewer_motion_photo_stop else R.string.viewer_motion_photo_play,
+                                    ),
+                                    onClick = { motionRequested = !motionRequested },
+                                )
+                            }
+                            Spacer(Modifier.height(8.dp))
+                        }
                         if (current.isVideo) {
                             if (speechReady) {
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
@@ -1350,7 +1409,7 @@ private fun formatSpeed(speed: Float): String =
  * otherwise land on the first frames of the close animation.
  */
 @Composable
-private fun rememberViewerPlayer(current: MediaItem?): Player? {
+private fun rememberViewerPlayer(current: MediaItem?, playMotionPhoto: Boolean): Player? {
     val context = LocalContext.current
     var player by remember { mutableStateOf<ExoPlayer?>(null) }
     DisposableEffect(Unit) {
@@ -1360,9 +1419,9 @@ private fun rememberViewerPlayer(current: MediaItem?): Player? {
             Handler(Looper.getMainLooper()).postDelayed({ p.release() }, PlayerReleaseDelayMs)
         }
     }
-    LaunchedEffect(current?.id) {
+    LaunchedEffect(current?.uri, playMotionPhoto) {
         val p = player
-        if (current?.isVideo == true) {
+        if (current != null && (current.isVideo || playMotionPhoto)) {
             // Read per video, so a change in Settings applies to the next one.
             val prefs = LumenPrefs(context)
             val active = p ?: ExoPlayer.Builder(context)
@@ -1373,11 +1432,21 @@ private fun rememberViewerPlayer(current: MediaItem?): Player? {
                     player = it
                     it.addListener(recoverFromDecoderLoss(it))
                 }
-            active.repeatMode = if (prefs.videoLoop) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
+            active.repeatMode = if (current.isVideo && prefs.videoLoop) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
             active.volume = if (prefs.videoMuted) 0f else 1f
-            active.setMediaItem(PlayerMediaItem.fromUri(current.uri))
+            if (playMotionPhoto) {
+                val clip = PlayerMediaItem.Builder().setUri(current.uri).setMediaId(MotionClipMediaId).build()
+                // Media3 reads the XMP directory and seeks to the MP4 inside the original JPEG.
+                // The file stays in place and no extracted clip is created.
+                val source = ProgressiveMediaSource.Factory(
+                    VaultDataSource.Factory(context), ExtractorsFactory { arrayOf(JpegExtractor()) },
+                )
+                active.setMediaSource(source.createMediaSource(clip))
+            } else {
+                active.setMediaItem(PlayerMediaItem.fromUri(current.uri))
+            }
             active.prepare()
-            active.playWhenReady = prefs.videoAutoplay
+            active.playWhenReady = playMotionPhoto || prefs.videoAutoplay
         } else if (p != null) {
             p.stop()
             p.clearMediaItems()
@@ -1389,6 +1458,8 @@ private fun rememberViewerPlayer(current: MediaItem?): Player? {
 
 /** Long enough for the close animation to finish before the player's blocking teardown. */
 private const val PlayerReleaseDelayMs = 700L
+private const val MotionClipMediaId = "lumen-motion-photo"
+private const val MotionPlaybackTag = "LumenMotionPhoto"
 
 /** Immersive mode while the chrome is hidden, like iOS Photos. */
 @Composable

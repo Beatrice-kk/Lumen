@@ -1103,4 +1103,7 @@
     <string name="smart_model_failure_schedule">Android 未能调度下载任务</string>
     <string name="smart_model_failure_timeout">%1$s（超时）</string>
     <string name="smart_model_scheduled">正在等待 Android 启动下载</string>
+    <string name="viewer_motion_photo_play">播放动态照片</string>
+    <string name="viewer_motion_photo_stop">停止播放动态照片</string>
+    <string name="viewer_motion_photo_failed">无法播放这张动态照片</string>
 </resources>

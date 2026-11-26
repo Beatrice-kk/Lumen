@@ -10,6 +10,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
+import androidx.media3.common.Player
+import androidx.media3.ui.compose.ContentFrame
+import androidx.media3.ui.compose.SURFACE_TYPE_TEXTURE_VIEW
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.onSizeChanged
@@ -46,6 +51,8 @@ fun PhotoPage(
     onLongPress: ((fraction: Offset, at: Offset, bounds: Rect) -> Unit)? = null,
     /** The outline of the people in it, run over once as it settles ([OutlineSweep]). */
     outline: List<FloatArray>? = null,
+    motionPlayer: Player? = null,
+    showMotionFrame: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -123,6 +130,17 @@ fun PhotoPage(
     // Not over a zoomed photo: the line is traced at the mask's 512 px and would be off.
     if (outline != null && (state.zoomableState.zoomFraction ?: 0f) <= 0.01f) {
         OutlineSweep(outline, state.zoomableState.transformedContentBounds)
+    }
+    if (motionPlayer != null) {
+        ContentFrame(
+            player = motionPlayer,
+            surfaceType = SURFACE_TYPE_TEXTURE_VIEW,
+            contentScale = ContentScale.Fit,
+            modifier = Modifier.fillMaxSize().graphicsLayer { alpha = if (showMotionFrame) 1f else 0f },
+            // Keep the photo underneath visible while the texture acquires its first frame.
+            // Media3's default shutter is a separate composable, outside the surface's alpha.
+            shutter = {},
+        )
     }
     }
 }
