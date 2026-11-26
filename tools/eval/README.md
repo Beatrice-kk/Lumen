@@ -31,3 +31,31 @@ Windows Core i7-13700H, four CPU threads. Both tiers embedded 64 of 64 images. N
 Median thumbnail decode plus image inference was 19.5 ms for Fast and 181.9 ms for Accurate. With the app-style cutoff Fast's Chinese precision was 6.3% and Accurate's was 67.2%. Fast ranked noodle bowls ahead of soccer results for `足球`. Accurate retrieved the soccer photos first and ranked a noodle photo first for `下雨天的街道`. The latter was one of two Accurate Chinese queries with an irrelevant top hit. Both tokenizers produced non-padding Chinese input. The gap is in retrieval on this set.
 
 The app uses the existing Accurate embeddings for Chinese. For Fast, unquoted Han queries without Latin text use the available exact lookup channels and show guidance on the Accurate tier. Mixed queries with Latin content still use semantic search. This dispatch and guidance use the existing model files, scoring thresholds and indexes.
+
+## Face detection and first-pass grouping
+
+`face-manifest.json` fixes 32 [NASA](https://www.nasa.gov/nasa-brand-center/images-and-media/) photos, one annotated target per photo across five public astronauts, and three credited Open Images negatives. The normalized face points and documented capture years were fixed before model inference. The manifest carries each photo's source, credit, usage terms and file hash. Six photos also have synthetic low-light, blur and reduced-distance-size versions.
+
+Use the same Windows Python environment and compiled classpath as above. Set `$modelDir` to the existing Phase 1A Face fixtures or an equivalent directory with the pinned YuNet and EdgeFace-S files. The harness verifies their hashes. Keep the photographs and intermediate vectors in the benchmark work directory.
+
+```powershell
+python benchmark_faces.py $modelDir face-manifest.json $imageRoot "$work/faces-cpu.json" "$work/faces-vectors-local.json"
+java -cp $tokenizerCp FaceClusters.java "$work/faces-vectors-local.json" "$work/face-clusters.json"
+```
+
+The Windows CPU detector uses the same black-padded BGR input, confidence of 0.8, NMS IoU of 0.3 and 40-pixel minimum as `FaceReader`. The recognizer uses the same five-point template, raw RGB tensor and L2 normalization. Pillow resampling approximates Android Bitmap and Canvas. The grouping harness invokes the compiled production `assignFaces` with the EdgeFace thresholds. It measures the first assignment pass before database-backed merge and cleanup work.
+
+| Measurement | Result |
+| --- | ---: |
+| Annotated original faces detected | 32/32 |
+| Original side view, group targets | 6/6, 13/13 |
+| Detections in images with no faces | 0 across 3 images |
+| Same-person pairs above the 0.55 threshold | 60/96 |
+| Same-person pairs with at least eight years between captures | 17/34 above threshold |
+| Different-person pairs above threshold | 0/400 |
+| Low light targets, same-photo pairs above threshold | 6/6, 6/6 |
+| Blur targets, same-photo pairs above threshold | 6/6, 5/6 |
+| Reduced-size targets, detected same-photo pairs above threshold | 3/6, 3/3 |
+| Median original detection and target recognition time | 25.4 ms |
+
+The initial grouping produced five groups and left three faces unassigned. It split 20 of 96 same-person pairs, including unassigned faces, and joined zero of 400 different-person pairs. Twenty seeded permutations of the same inputs produced the same counts. The sample provides a local regression reference. Broader age, lighting and look-alike coverage is needed to estimate performance for a family library.
