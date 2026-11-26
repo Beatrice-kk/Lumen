@@ -4,11 +4,14 @@ import android.provider.Settings
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import com.subhashh.lumen.R
+import com.subhashh.lumen.ai.ModelCatalog
+import com.subhashh.lumen.ai.ModelDownloads
 import com.subhashh.lumen.ai.SmartSearch
 import com.subhashh.lumen.data.MediaCollection
 import com.subhashh.lumen.data.MediaItem
@@ -22,6 +25,7 @@ import kotlinx.coroutines.withContext
 internal class SearchResults(
     val searchSections: List<SearchSection>?,
     val smartPending: Boolean,
+    val chineseSearchRequiresAccurate: Boolean,
     val personMatches: List<Pair<com.subhashh.lumen.ai.Person, MediaItem>>,
     val unnamedSubject: Pair<com.subhashh.lumen.ai.Person, MediaItem>?,
     val searchAlbums: List<MediaCollection>,
@@ -81,22 +85,28 @@ internal fun MainState.searchResults(
     // Paired with the query it answers, so the screen can tell when it's still working.
     // Several people named ("hamilton and rosberg"): only items with all of them.
     val peopleGroup = remember(people, searchQuery) { com.subhashh.lumen.ai.QueryParts.people(searchQuery, people.map { it.first }) }
-    val smart by produceState<Pair<String, com.subhashh.lumen.ai.SmartResult?>?>(null, searchQuery, peopleGroup) {
+    val modelRevision by ModelDownloads.changes.collectAsState()
+    val installed = remember(searching, modelRevision) { ModelDownloads.installed(context) }
+    val chineseSearchRequiresAccurate = installed == ModelCatalog.Fast && queryPhrases == null && peopleGroup == null &&
+        isHanQueryWithoutLatin(searchQuery)
+    val smart by produceState<Pair<String, com.subhashh.lumen.ai.SmartResult?>?>(
+        null, searchQuery, peopleGroup, installed,
+    ) {
         if (searchQuery.isBlank()) {
             value = null
             return@produceState
         }
-        // Exact text and named groups are answers already; Smart Search would only add guesses.
-        if (queryPhrases != null || peopleGroup != null) {
+        // Those exact lookups already have their own results. The Fast model needs a Latin query.
+        if (queryPhrases != null || peopleGroup != null || chineseSearchRequiresAccurate) {
             value = searchQuery to null
             return@produceState
         }
         delay(250)
         value = searchQuery to SmartSearch.search(context, searchQuery.trim())
     }
-    val smartHits = smart?.second?.hits
-    val smartPending = searchQuery.isNotBlank() && smart?.first != searchQuery &&
-        remember(searching) { com.subhashh.lumen.ai.ModelDownloads.installed(context) != null }
+    val smartHits = if (chineseSearchRequiresAccurate) null else smart?.second?.hits
+    val smartPending = installed != null && !chineseSearchRequiresAccurate && searchQuery.isNotBlank() &&
+        smart?.first != searchQuery
     // People named like the search (every word starts one of the name's words): exact, so
     // right after name and date matches.
     val personMatches = remember(people, searchQuery, peopleGroup) {
@@ -150,7 +160,8 @@ internal fun MainState.searchResults(
     LaunchedEffect(searchQuery) { searchExpanded = emptySet() }
     // A face group, not yet named, that Smart Search's matches are about: offered in the People row.
     // Smart Search's result is from before any naming, so once it's named it shows as a match instead.
-    val unnamedSubject = remember(smart, allPeople) {
+    val unnamedSubject = remember(smart, allPeople, chineseSearchRequiresAccurate) {
+        if (chineseSearchRequiresAccurate) return@remember null
         val id = smart?.second?.unnamedSubject?.id ?: return@remember null
         allPeople.firstOrNull { it.first.id == id && !it.first.hidden && it.first.name == null }
     }
@@ -186,5 +197,22 @@ internal fun MainState.searchResults(
                 .take(8)
         }
     }
-    return SearchResults(searchSections, smartPending, personMatches, unnamedSubject, searchAlbums, searchSuggestions, rememberSearch, smartSuggestions)
+    return SearchResults(
+        searchSections, smartPending, chineseSearchRequiresAccurate, personMatches, unnamedSubject,
+        searchAlbums, searchSuggestions, rememberSearch, smartSuggestions,
+    )
+}
+
+/** The Fast model was trained for English. Keep mixed queries with a Latin word eligible. */
+internal fun isHanQueryWithoutLatin(query: String): Boolean {
+    var han = false
+    val points = query.codePoints().iterator()
+    while (points.hasNext()) {
+        when (Character.UnicodeScript.of(points.nextInt())) {
+            Character.UnicodeScript.HAN -> han = true
+            Character.UnicodeScript.LATIN -> return false
+            else -> Unit
+        }
+    }
+    return han
 }

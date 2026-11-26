@@ -1,0 +1,21 @@
+[
+  {"label":"football","zh":"足球","en":"football","en_alt":"soccer"},
+  {"label":"noodles","zh":"面条","en":"noodles"},
+  {"label":"car","zh":"汽车","en":"car"},
+  {"label":"cat","zh":"猫","en":"cat"},
+  {"label":"dog","zh":"狗","en":"dog"},
+  {"label":"robot","zh":"机器人","en":"robot"},
+  {"label":"mountain","zh":"山","en":"mountain"},
+  {"label":"beach","zh":"海边","en":"beach"},
+  {"label":"snow","zh":"雪景","en":"snow"},
+  {"label":"sunset","zh":"日落","en":"sunset"},
+  {"label":"night","zh":"夜景","en":"night scene"},
+  {"label":"coffee","zh":"咖啡","en":"coffee"},
+  {"label":"train","zh":"火车","en":"train"},
+  {"label":"group_meal","zh":"一群人在吃饭","en":"a group of people eating together"},
+  {"label":"red_clothes","zh":"穿红色衣服的人","en":"a person wearing red clothes"},
+  {"label":"parked_car","zh":"停在路边的汽车","en":"a car parked by the road"},
+  {"label":"football_match","zh":"足球比赛现场","en":"a soccer match in progress"},
+  {"label":"rainy_street","zh":"下雨天的街道","en":"a street on a rainy day"},
+  {"label":"blue_sky_mountains","zh":"蓝天白云下的山","en":"mountains under blue sky and white clouds"}
+]

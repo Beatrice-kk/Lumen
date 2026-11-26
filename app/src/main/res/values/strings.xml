@@ -422,6 +422,7 @@
     <string name="main_search_section_names">Names, Folders and Dates</string>
     <string name="main_search_section_captions">Captions</string>
     <string name="main_search_section_text">Text in Photos</string>
+    <string name="main_search_chinese_accurate">Chinese visual search uses the Accurate model.</string>
     <string name="main_search_section_smart">Smart Search</string>
 
     <!-- ===== Settings ===== -->

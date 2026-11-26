@@ -207,6 +207,7 @@ fun SearchScreen(
     selection: Set<Long>? = null,
     /** The selection changed; [section] is the list it's in. */
     onSelectionChange: (section: String, Set<Long>?) -> Unit = { _, _ -> },
+    chineseSearchRequiresAccurate: Boolean = false,
 ) {
     val colors = MaterialTheme.colorScheme
     val keyboard = LocalSoftwareKeyboardController.current
@@ -391,10 +392,11 @@ fun SearchScreen(
                 }
             }
         }
-        if (sections != null && shown.isEmpty() && albums.isEmpty() && people.isEmpty() && unnamed == null) {
+        val noResults = sections != null && shown.isEmpty() && albums.isEmpty() && people.isEmpty() && unnamed == null
+        if (chineseSearchRequiresAccurate || noResults) {
             item(span = { GridItemSpan(maxLineSpan) }) {
                 Text(
-                    stringResource(R.string.main_search_no_results_hint),
+                    stringResource(if (chineseSearchRequiresAccurate) R.string.main_search_chinese_accurate else R.string.main_search_no_results_hint),
                     color = colors.onBackground.copy(alpha = 0.6f),
                     fontSize = 15.sp,
                     textAlign = TextAlign.Center,
