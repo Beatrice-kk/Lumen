@@ -341,6 +341,15 @@
     <string name="settings_category_backup">备份与导入</string>
     <string name="settings_category_about">关于</string>
     <string name="settings_category_developer">开发者选项</string>
+    <string name="settings_summary_appearance">主题、风格和颜色</string>
+    <string name="settings_summary_library">日期标题、网格边缘和排除的文件夹</string>
+    <string name="settings_summary_photos_videos">查看器、实况照片、地图和幻灯片</string>
+    <string name="settings_summary_privacy">隐藏相册、应用锁与加密</string>
+    <string name="settings_summary_smart_features">搜索、人物、文字识别、字幕和抠图</string>
+    <string name="settings_summary_permissions">Lumen 在此设备上的访问权限</string>
+    <string name="settings_summary_backup">备份或恢复设置和收藏</string>
+    <string name="settings_summary_about">版本、更新、语言与许可证</string>
+    <string name="settings_summary_developer">Lumen 测试工具</string>
     <string name="settings_search_hint">搜索设置</string>
     <string name="settings_clear">清除</string>
     <string name="settings_no_match">没有与“%1$s”匹配的设置。</string>
@@ -555,6 +564,14 @@
     <string name="settings_show_developer_options">显示开发者选项</string>
     <string name="settings_excluded_intro">Lumen 会忽略这些文件夹及其中的所有内容。文件仍保留在原位置，其他应用仍可看到。</string>
     <string name="settings_group_excluded">已排除</string>
+    <string name="settings_group_shown">仍显示</string>
+    <string name="settings_all_folders">所有文件夹</string>
+    <string name="settings_show_anyway">仍显示</string>
+    <string name="settings_hide">隐藏</string>
+    <string name="settings_folder_excluded">%1$s · 已排除</string>
+    <string name="settings_folder_shown">%1$s · 仍显示</string>
+    <string name="settings_folder_excluded_with">%1$s · 随 %2$s 排除</string>
+    <string name="settings_folder_up">返回 %1$s</string>
     <plurals name="settings_excluded_items">
         <item quantity="other">%d 项</item>
     </plurals>
@@ -658,6 +675,23 @@
     <string name="smart_downloads_footer">模型仅需从 Hugging Face 下载一次；你的照片和搜索内容不会离开本机。</string>
     <string name="smart_index_on_battery">使用电池时建立索引</string>
     <string name="smart_index_on_battery_subtitle">未充电时继续扫描，电量不足时停止</string>
+    <string name="smart_pause_title">暂停索引</string>
+    <string name="smart_pause_footer">暂停期间保留现有索引，恢复后从上次的位置继续。索引通知也提供暂停按钮。</string>
+    <string name="smart_pause_off">继续索引</string>
+    <string name="smart_pause_until">暂停至 %1$s</string>
+    <string name="smart_pause_until_resumed">暂停至手动恢复</string>
+    <string name="smart_pause_hour">暂停 1 小时</string>
+    <string name="smart_pause_eight_hours">暂停 8 小时</string>
+    <string name="smart_pause_forever">暂停至手动恢复</string>
+    <string name="smart_paused_until">已暂停至 %1$s</string>
+    <string name="smart_paused">已暂停</string>
+    <string name="smart_index_search">建立搜索索引</string>
+    <string name="smart_index_text">识别照片中的文字</string>
+    <string name="smart_index_video_text">识别视频中的文字</string>
+    <string name="smart_index_faces">识别人脸</string>
+    <string name="smart_step_off">已关闭，保留现有索引</string>
+    <string name="smart_slow_detail">此设备运行智能功能时可能较慢并发热。快速搜索模型占用资源更少。</string>
+    <string name="smart_slow_use_fast">切换到快速模型</string>
     <string name="smart_unrestricted_battery">不限制电池使用</string>
     <string name="smart_unrestricted_battery_subtitle">允许 Lumen 在后台继续建立索引，否则 Android 会限制后台处理</string>
     <string name="smart_video_text_title">视频中的文字</string>
@@ -791,6 +825,8 @@
     <string name="viewer_unnamed">未命名</string>
     <string name="viewer_allow_location">允许访问位置信息，以查看照片的拍摄地点</string>
     <string name="viewer_add_caption">添加说明</string>
+    <string name="viewer_caption_edit">编辑照片说明（%1$s）</string>
+    <string name="viewer_add_to">添加到</string>
     <string name="viewer_edit_caption">编辑说明</string>
     <string name="viewer_looks_like">可能包含</string>
     <string name="viewer_subtitles">字幕</string>
@@ -809,7 +845,7 @@
     <string name="viewer_camera_telephoto">长焦</string>
     <string name="viewer_megapixels">%1$d MP</string>
     <string name="viewer_bit_depth">%1$d 位</string>
-    <string name="viewer_motion_photo">动态照片</string>
+    <string name="viewer_motion_photo">实况照片</string>
     <string name="viewer_slow_motion">慢动作 · %1$d fps</string>
     <string name="viewer_audio">音频：%1$s</string>
     <string name="viewer_audio_mono">单声道</string>
@@ -818,7 +854,7 @@
         <item quantity="other">%d 个声道</item>
     </plurals>
     <string name="viewer_location">位置</string>
-    <string name="main_search_chinese_accurate">中文语义搜索使用精准模型。</string>
+    <string name="main_search_chinese_accurate">搜索照片内容时，中文查询使用「精准」模型。</string>
     <string name="collections_places">地点</string>
     <string name="places_open_map">按拍摄地点浏览照片</string>
     <string name="places_photos_here">此处拍摄</string>
@@ -1106,9 +1142,9 @@
     <string name="smart_model_import_help">选择单个或多个原始模型文件，也可以选择模型 ZIP 包。</string>
     <string name="smart_model_import_working">正在校验并导入模型文件…</string>
     <string name="smart_model_import_result">模型导入结果</string>
-    <string name="smart_model_import_counts">已验收 %1$d 个文件，拒绝 %2$d 个选中项</string>
-    <string name="smart_model_import_ready">本次导入已就绪：%1$s</string>
-    <string name="smart_model_import_none">暂无，请继续导入所需文件。</string>
+    <string name="smart_model_import_counts">已校验 %1$d 个文件，拒绝 %2$d 个选中项</string>
+    <string name="smart_model_import_ready">已就绪的模型：%1$s</string>
+    <string name="smart_model_import_none">尚无模型就绪，请继续导入其余文件。</string>
     <string name="smart_model_import_rejection">%1$s · %2$s</string>
     <string name="smart_model_invalid_name">文件名不在模型清单中</string>
     <string name="smart_model_invalid_size">文件大小与模型清单不符</string>
@@ -1129,12 +1165,12 @@
     <string name="smart_model_failure_schedule">Android 未能调度下载任务</string>
     <string name="smart_model_failure_timeout">%1$s（超时）</string>
     <string name="smart_model_scheduled">正在等待 Android 启动下载</string>
-    <string name="viewer_motion_photo_play">播放动态照片</string>
-    <string name="viewer_motion_photo_stop">停止播放动态照片</string>
-    <string name="viewer_motion_photo_failed">无法播放这张动态照片</string>
+    <string name="viewer_motion_photo_play">播放实况照片</string>
+    <string name="viewer_motion_photo_stop">停止播放实况照片</string>
+    <string name="viewer_motion_photo_failed">无法播放这张实况照片</string>
     <string name="viewer_motion_live">LIVE</string>
-    <string name="settings_autoplay_motion_photos">自动播放动态照片</string>
+    <string name="settings_autoplay_motion_photos">自动播放实况照片</string>
     <string name="settings_autoplay_motion_photos_description">照片停稳后静音播放一次</string>
-    <string name="settings_motion_photo_sound">动态照片声音</string>
-    <string name="settings_motion_photo_sound_description">长按或点播放时播放声音</string>
+    <string name="settings_motion_photo_sound">实况照片声音</string>
+    <string name="settings_motion_photo_sound_description">手动播放时开启声音</string>
 </resources>
