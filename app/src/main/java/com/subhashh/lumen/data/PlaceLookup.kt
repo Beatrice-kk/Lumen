@@ -1,6 +1,7 @@
 package com.subhashh.lumen.data
 
 import android.content.Context
+import android.util.LruCache
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -25,9 +26,34 @@ object PlaceLookup {
 
     private val mutex = Mutex()
     private var table: Table? = null
+    private val chinaMutex = Mutex()
+    private var china: ChinaPlaces? = null
+    private data class Query(val point: GeoPoint, val locale: Locale)
+    private data class Place(val name: String?)
+    private val names = LruCache<Query, Place>(256)
 
-    /** "Repalle, Andhra Pradesh, India"; just region and country when no town is close. */
-    suspend fun describe(context: Context, point: GeoPoint): String? {
+    /** Chinese administrative names from polygons where covered; the global gazetteer elsewhere. */
+    suspend fun describe(context: Context, point: GeoPoint): String? = withContext(Dispatchers.Default) {
+        val locale = context.resources.configuration.locales[0] ?: Locale.getDefault()
+        val key = Query(point, locale)
+        names.get(key)?.let { return@withContext it.name }
+        val simplifiedChinese = locale.language == "zh" && locale.script != "Hant" &&
+            (locale.script == "Hans" || locale.country !in listOf("HK", "MO", "TW"))
+        val label = if (simplifiedChinese) {
+            val boundaries = chinaMutex.withLock {
+                china ?: withContext(Dispatchers.IO) {
+                    context.assets.open("china-admin.lcnb").use(ChinaPlaces::read)
+                }.also { china = it }
+            }
+            boundaries.find(point)?.display() ?: nearby(context, point, locale, excludeMainland = true)
+        } else {
+            nearby(context, point, locale, excludeMainland = false)
+        }
+        names.put(key, Place(label))
+        label
+    }
+
+    private suspend fun nearby(context: Context, point: GeoPoint, locale: Locale, excludeMainland: Boolean): String? {
         val t = load(context)
         if (t.lat.isEmpty()) return null
 
@@ -49,8 +75,8 @@ object PlaceLookup {
         }
 
         val km = kotlin.math.sqrt(bestDistance) * KmPerDegree
-        if (km > MaxDistanceKm) return null
-        val country = Locale("", t.country[best]).displayCountry
+        if (best < 0 || km > MaxDistanceKm || (excludeMainland && t.country[best] == "CN")) return null
+        val country = Locale.Builder().setRegion(t.country[best]).build().getDisplayCountry(locale)
         val region = t.regions[t.region[best]]
         val parts = if (km <= TownRadiusKm) listOf(t.name[best], region, country) else listOf(region, country)
         return parts.filter { it.isNotBlank() }.distinct().joinToString(", ")

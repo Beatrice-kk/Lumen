@@ -735,6 +735,8 @@
     <string name="licenses_used_kotlin">编程语言及其异步库</string>
     <string name="licenses_used_icons">图标</string>
     <string name="licenses_used_geonames">为照片拍摄位置提供离线地名</string>
+    <string name="licenses_used_natural_earth">离线中文地名使用的省级边界</string>
+    <string name="licenses_used_geoboundaries">离线中文地名使用的区县边界</string>
     <string name="licenses_used_siglip">智能搜索（精准）：理解照片内容的模型</string>
     <string name="licenses_used_openclip">智能搜索（快速）</string>
     <string name="licenses_used_immich">Lumen 的搜索模型由其导出的 ONNX 模型转换而来；未使用 Immich 的代码</string>

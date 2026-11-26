@@ -964,6 +964,8 @@
     <string name="licenses_used_kotlin">The language and its async library</string>
     <string name="licenses_used_icons">Icons</string>
     <string name="licenses_used_geonames">Offline place names for photo locations</string>
+    <string name="licenses_used_natural_earth">Province boundaries for offline Chinese place names</string>
+    <string name="licenses_used_geoboundaries">County boundaries for offline Chinese place names</string>
     <string name="licenses_used_siglip">Smart Search, Accurate: the model that understands what\'s in photos</string>
     <string name="licenses_used_openclip">Smart Search, Fast</string>
     <string name="licenses_used_immich">The ONNX exports Lumen\'s search models are converted from; no Immich code is used</string>

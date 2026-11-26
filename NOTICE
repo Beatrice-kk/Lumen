@@ -8,6 +8,11 @@ This product includes software developed by third parties:
 - The tab bar's selection pill motion is ported from liquid_glass_easy (MIT License);
   its copyright notice is kept in the header of LiquidPill.kt.
 - needle (Apache License 2.0), through Lumen AI (app.lumen-photos:lumen-ai), with its own LICENSE file there.
+- The bundled Chinese administrative index uses Natural Earth province geometry (public domain),
+  county geometries from geoBoundaries gbOpen and OpenStreetMap contributors (ODbL 1.0), and
+  GeoNames labels (CC BY 4.0). The transformed database is available as
+  app/src/main/assets/china-admin.lcnb under ODbL 1.0. Source versions, attributions, format and
+  regeneration instructions are in tools/places/README.md.
 
 Every library, model and data set Lumen uses, with its license, is listed in the app under
 Settings → Licenses.

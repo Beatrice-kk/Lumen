@@ -67,6 +67,8 @@ private val Credits = listOf(
         "https://github.com/microsoft/fluentui-system-icons",
     ),
     Credit("GeoNames", "GeoNames", "CC BY 4.0", R.string.licenses_used_geonames, "https://www.geonames.org"),
+    Credit("Natural Earth", "Natural Earth", "Public domain", R.string.licenses_used_natural_earth, "https://www.naturalearthdata.com/about/terms-of-use/"),
+    Credit("geoBoundaries gbOpen", "geoBoundaries and OpenStreetMap contributors", "ODbL 1.0", R.string.licenses_used_geoboundaries, "https://www.geoboundaries.org/api/current/gbOpen/CHN/ADM3/"),
     Credit(
         "SigLIP 2",
         "Google",
