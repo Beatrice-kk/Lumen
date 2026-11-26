@@ -1,26 +1,24 @@
 package com.subhashh.lumen.data
 
-import android.Manifest
-import android.content.ContentUris
 import android.content.Context
-import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.ColorSpace
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.media.MediaMetadataRetriever
+import android.net.Uri
 import android.provider.MediaStore
 import android.provider.OpenableColumns
 import androidx.compose.runtime.Immutable
-import androidx.core.content.ContextCompat
 import androidx.exifinterface.media.ExifInterface
 import com.subhashh.lumen.R
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-
-@Immutable
-data class GeoPoint(val latitude: Double, val longitude: Double)
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
+import java.time.format.DateTimeParseException
+import java.time.format.ResolverStyle
 
 @Immutable
 data class CameraInfo(
@@ -65,11 +63,11 @@ data class MediaDetails(
     val mimeType: String,
     val camera: CameraInfo?,
     val location: GeoPoint?,
-    /** False when GPS may exist but Android redacted it (ACCESS_MEDIA_LOCATION not granted). */
-    val locationReadable: Boolean,
+    val locationStatus: LocationStatus,
     val frameRate: Float?,
     /** The time zone the photo was taken in, from EXIF, e.g. "+02:00". */
     val offset: String? = null,
+    val captureDate: LocalDateTime? = null,
     /** Metres above sea level, from GPS. */
     val altitude: Double? = null,
     /** Compass direction the camera faced, degrees from north. */
@@ -96,30 +94,30 @@ object MediaDetailsLoader {
 
     suspend fun load(context: Context, item: MediaItem): MediaDetails = withContext(Dispatchers.IO) {
         val resolver = context.contentResolver
-        var name = ""
+        var name = item.name
         val folder = item.relativePath
-        var size = 0L
-        var width = 0
-        var height = 0
-        var orientation = 0
+        var size = item.size
+        var width = item.width
+        var height = item.height
+        var storedDimensions: Pair<Int, Int>? = null
+        var storeOrientation = 0
         var path: String? = null
         var volumeName: String? = null
         var dateAdded: Long? = null
         var dateModified: Long? = null
         if (item.uri.scheme == "content" && !ExternalMedia.isMediaStore(item.uri)) {
             // Opened from another app: only what that app's provider offers.
-            resolver.query(item.uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { c ->
-                if (c.moveToFirst()) {
-                    name = c.getString(0).orEmpty()
-                    size = c.getLong(1)
+            runCatching {
+                resolver.query(item.uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { c ->
+                    if (c.moveToFirst()) {
+                        name = c.getString(0) ?: name
+                        if (!c.isNull(1)) size = c.getLong(1)
+                    }
                 }
             }
-            width = item.width
-            height = item.height
         } else if (item.uri.scheme == "content") {
-            resolver.query(
-                ContentUris.withAppendedId(MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL), item.id),
-                arrayOf(
+            // Keep the item's actual URI and any grants it carries, including externally opened media.
+            val columns = arrayOf(
                     MediaStore.MediaColumns.DISPLAY_NAME,
                     MediaStore.MediaColumns.SIZE,
                     MediaStore.MediaColumns.WIDTH,
@@ -130,21 +128,21 @@ object MediaDetailsLoader {
                     MediaStore.MediaColumns.VOLUME_NAME,
                     MediaStore.MediaColumns.DATE_ADDED,
                     MediaStore.MediaColumns.DATE_MODIFIED,
-                ),
-                null,
-                null,
-                null,
-            )?.use { c ->
-                if (c.moveToFirst()) {
-                    name = c.getString(0).orEmpty()
-                    size = c.getLong(1)
-                    width = c.getInt(2)
-                    height = c.getInt(3)
-                    orientation = c.getInt(4)
-                    path = c.getString(5)
-                    volumeName = c.getString(6)
-                    dateAdded = c.getLong(7).takeIf { it > 0 }?.times(1000)
-                    dateModified = c.getLong(8).takeIf { it > 0 }?.times(1000)
+            )
+            runCatching {
+                resolver.query(item.uri, columns, null, null, null)?.use { c ->
+                    if (c.moveToFirst()) {
+                        name = c.getString(0) ?: name
+                        if (!c.isNull(1)) size = c.getLong(1)
+                        val w = c.getInt(2)
+                        val h = c.getInt(3)
+                        if (w > 0 && h > 0) storedDimensions = w to h
+                        storeOrientation = c.getInt(4)
+                        path = c.getString(5)
+                        volumeName = c.getString(6)
+                        dateAdded = c.getLong(7).takeIf { it > 0 }?.times(1000)
+                        dateModified = c.getLong(8).takeIf { it > 0 }?.times(1000)
+                    }
                 }
             }
         } else {
@@ -159,79 +157,60 @@ object MediaDetailsLoader {
                 path = file.path
                 dateModified = file.lastModified().takeIf { it > 0 }
             }
-            width = item.width
-            height = item.height
         }
-        // MediaStore reports stored dimensions; show them as the photo is displayed.
-        if (ExternalMedia.isMediaStore(item.uri) && orientation == 90 || orientation == 270) {
-            width = height.also { height = width }
-        }
-
-        // Without ACCESS_MEDIA_LOCATION, Android strips GPS from the stream we're given.
-        val canReadLocation = ContextCompat.checkSelfPermission(
-            context,
-            Manifest.permission.ACCESS_MEDIA_LOCATION,
-        ) == PackageManager.PERMISSION_GRANTED
-        // Only MediaStore Uris carry redacted GPS; file Uris (hidden items) are read as-is.
-        val sourceUri = if (canReadLocation && ExternalMedia.isMediaStore(item.uri)) MediaStore.setRequireOriginal(item.uri) else item.uri
 
         var camera: CameraInfo? = null
-        var location: GeoPoint? = null
+        val location: MediaLocation
         var frameRate: Float? = null
         var offset: String? = null
+        var captureDate: LocalDateTime? = null
         var altitude: Double? = null
         var direction: Double? = null
         var colorSpace: String? = null
         var bitDepth: Int? = null
         var motionPhoto = false
         var video: VideoInfo? = null
+        var rotation = storeOrientation
 
         if (item.isVideo) {
-            runCatching {
+            val source = readMetadataSource(context, item.uri) { uri ->
                 MediaMetadataRetriever().use { retriever ->
-                    retriever.setDataSource(context, sourceUri)
-                    location = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_LOCATION)
-                        ?.let(::parseIso6709)
+                    retriever.setDataSource(context, uri)
+                    val point = parseVideoLocation(retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_LOCATION))
                     val frames = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_FRAME_COUNT)
                         ?.toLongOrNull()
                     if (frames != null && item.durationMs > 0) frameRate = frames * 1000f / item.durationMs
                     val bitrate = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_BITRATE)?.toLongOrNull()
                     val capture = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_CAPTURE_FRAMERATE)?.toFloatOrNull()
-                    video = readTracks(context, sourceUri, item, bitrate)
+                    rotation = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull() ?: rotation
+                    video = readTracks(context, uri, item, bitrate)
                         .copy(captureFps = capture?.takeIf { c -> frameRate?.let { c > it * 1.5f } ?: (c > 60f) })
+                    point
                 }
             }
+            location = source.locationFailure?.let { MediaLocation.missing(it) } ?: checkNotNull(source.value)
         } else {
-            runCatching {
-                resolver.openInputStream(sourceUri)?.use { stream ->
-                    val exif = ExifInterface(stream)
-                    location = exif.latLong?.let { GeoPoint(it[0], it[1]) }
-                    offset = (exif.getAttribute(ExifInterface.TAG_OFFSET_TIME_ORIGINAL) ?: exif.getAttribute(ExifInterface.TAG_OFFSET_TIME))
-                        ?.trim()?.takeIf { it.isNotEmpty() }
-                    if (location != null && exif.getAttribute(ExifInterface.TAG_GPS_ALTITUDE) != null) altitude = exif.getAltitude(0.0)
-                    direction = exif.getAttributeDouble(ExifInterface.TAG_GPS_IMG_DIRECTION, -1.0).takeIf { it >= 0 }
-                    // Google's and Samsung's XMP both name it.
-                    motionPhoto = exif.getAttribute(ExifInterface.TAG_XMP)?.let { "MotionPhoto" in it || "MicroVideo" in it } == true
-                    camera = CameraInfo(
-                        device = deviceName(
-                            exif.getAttribute(ExifInterface.TAG_MAKE),
-                            exif.getAttribute(ExifInterface.TAG_MODEL),
-                        ),
-                        lens = exif.getAttribute(ExifInterface.TAG_LENS_MODEL)?.trim()?.takeIf { it.isNotEmpty() },
-                        aperture = exif.getAttributeDouble(ExifInterface.TAG_F_NUMBER, 0.0).takeIf { it > 0 },
-                        exposure = exif.getAttributeDouble(ExifInterface.TAG_EXPOSURE_TIME, 0.0).takeIf { it > 0 },
-                        iso = exif.getAttributeInt(ExifInterface.TAG_PHOTOGRAPHIC_SENSITIVITY, 0).takeIf { it > 0 },
-                        focalLengthMm = exif.getAttributeDouble(ExifInterface.TAG_FOCAL_LENGTH, 0.0).takeIf { it > 0 },
-                        focal35mm = exif.getAttributeInt(ExifInterface.TAG_FOCAL_LENGTH_IN_35MM_FILM, 0).takeIf { it > 0 },
-                        exposureBias = exif.getAttribute(ExifInterface.TAG_EXPOSURE_BIAS_VALUE)
-                            ?.let { exif.getAttributeDouble(ExifInterface.TAG_EXPOSURE_BIAS_VALUE, 0.0) },
-                        flashFired = exif.getAttribute(ExifInterface.TAG_FLASH)
-                            ?.let { exif.getAttributeInt(ExifInterface.TAG_FLASH, 0) and 1 == 1 },
-                        whiteBalanceManual = exif.getAttribute(ExifInterface.TAG_WHITE_BALANCE)
-                            ?.let { exif.getAttributeInt(ExifInterface.TAG_WHITE_BALANCE, 0) == 1 },
-                    ).takeIf { it.device != null || it.aperture != null || it.iso != null }
+            val source = readMetadataSource(context, item.uri) { uri -> openExif(context, uri) }
+            val exif = source.value
+            location = source.locationFailure?.let { MediaLocation.missing(it) } ?: checkNotNull(exif).readLocation()
+            if (exif != null) {
+                offset = (exif.getAttribute(ExifInterface.TAG_OFFSET_TIME_ORIGINAL) ?: exif.getAttribute(ExifInterface.TAG_OFFSET_TIME))
+                    ?.trim()?.takeIf { it.isNotEmpty() }
+                captureDate = exifCaptureDate(exif.getAttribute(ExifInterface.TAG_DATETIME_ORIGINAL))
+                if (exif.getAttribute(ExifInterface.TAG_ORIENTATION) != null) rotation = exif.rotationDegrees
+                if (location.point != null) {
+                    altitude = exifAlt(exif)
+                    direction = exif.getAttributeDouble(ExifInterface.TAG_GPS_IMG_DIRECTION, Double.NaN)
+                        .takeIf { it >= 0 && it < 360 }
                 }
+                motionPhoto = MotionPhotos.canPlayJpeg(exif.getAttribute(ExifInterface.TAG_XMP))
+                camera = readCamera(exif)
             }
+        }
+        storedDimensions?.let { (w, h) ->
+            val rotated = rotation % 180 != 0
+            width = if (rotated) h else w
+            height = if (rotated) w else h
         }
 
         if (!item.isVideo) {
@@ -240,6 +219,11 @@ object MediaDetailsLoader {
                 resolver.openInputStream(item.uri)?.use { stream ->
                     val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                     BitmapFactory.decodeStream(stream, null, options)
+                    if ((width <= 0 || height <= 0) && options.outWidth > 0 && options.outHeight > 0) {
+                        val rotated = rotation % 180 != 0
+                        width = if (rotated) options.outHeight else options.outWidth
+                        height = if (rotated) options.outWidth else options.outHeight
+                    }
                     colorSpace = options.outColorSpace?.let(::colorSpaceName)
                     bitDepth = when (options.outConfig) {
                         Bitmap.Config.RGBA_F16 -> 16
@@ -267,10 +251,11 @@ object MediaDetailsLoader {
             height = height,
             mimeType = item.mimeType,
             camera = camera,
-            location = location,
-            locationReadable = canReadLocation,
+            location = location.point,
+            locationStatus = location.status,
             frameRate = frameRate,
             offset = offset,
+            captureDate = captureDate,
             altitude = altitude,
             direction = direction,
             colorSpace = colorSpace,
@@ -285,8 +270,32 @@ object MediaDetailsLoader {
         )
     }
 
+    internal fun readCamera(exif: ExifInterface): CameraInfo? {
+        fun positive(tag: String) = exif.getAttributeDouble(tag, Double.NaN).takeIf { it.isFinite() && it > 0 }
+        val camera = CameraInfo(
+            device = deviceName(
+                exif.getAttribute(ExifInterface.TAG_MAKE),
+                exif.getAttribute(ExifInterface.TAG_MODEL),
+            ),
+            lens = exif.getAttribute(ExifInterface.TAG_LENS_MODEL)?.trim()?.takeIf { it.isNotEmpty() },
+            aperture = positive(ExifInterface.TAG_F_NUMBER),
+            exposure = positive(ExifInterface.TAG_EXPOSURE_TIME),
+            iso = exif.getAttributeInt(ExifInterface.TAG_PHOTOGRAPHIC_SENSITIVITY, 0).takeIf { it > 0 },
+            focalLengthMm = positive(ExifInterface.TAG_FOCAL_LENGTH),
+            focal35mm = exif.getAttributeInt(ExifInterface.TAG_FOCAL_LENGTH_IN_35MM_FILM, 0).takeIf { it > 0 },
+            exposureBias = exif.getAttributeDouble(ExifInterface.TAG_EXPOSURE_BIAS_VALUE, Double.NaN).takeIf { it.isFinite() },
+            flashFired = exif.getAttributeInt(ExifInterface.TAG_FLASH, -1).takeIf { it >= 0 }?.let { it and 1 == 1 },
+            whiteBalanceManual = exif.getAttributeInt(ExifInterface.TAG_WHITE_BALANCE, -1).takeIf { it in 0..1 }?.let { it == 1 },
+        )
+        return camera.takeIf {
+            it.device != null || it.lens != null || it.aperture != null || it.exposure != null ||
+                it.iso != null || it.focalLengthMm != null || it.focal35mm != null ||
+                it.exposureBias != null || it.flashFired != null || it.whiteBalanceManual != null
+        }
+    }
+
     /** Each stream's format, from the file's track list. */
-    private fun readTracks(context: Context, uri: android.net.Uri, item: MediaItem, bitrate: Long?): VideoInfo {
+    private fun readTracks(context: Context, uri: Uri, item: MediaItem, bitrate: Long?): VideoInfo {
         var codec: String? = null
         var hdr: String? = null
         var audio: String? = null
@@ -373,11 +382,25 @@ object MediaDetailsLoader {
         }
     }
 
-    /** Video location metadata, e.g. "+37.4219-122.0840/" or "+37.4219-122.0840+010.000/". */
-    private fun parseIso6709(value: String): GeoPoint? {
-        val match = Regex("""([+-]\d+(?:\.\d+)?)([+-]\d+(?:\.\d+)?)""").find(value) ?: return null
-        val lat = match.groupValues[1].toDoubleOrNull() ?: return null
-        val lon = match.groupValues[2].toDoubleOrNull() ?: return null
-        return if (lat == 0.0 && lon == 0.0) null else GeoPoint(lat, lon)
+    private val exifDateFormat = DateTimeFormatter.ofPattern("uuuu:MM:dd HH:mm:ss", java.util.Locale.ROOT)
+        .withResolverStyle(ResolverStyle.STRICT)
+
+    internal fun exifCaptureDate(value: String?): LocalDateTime? {
+        if (value.isNullOrBlank()) return null
+        return try {
+            LocalDateTime.parse(value.trim(), exifDateFormat).takeIf { it.year > 0 }
+        } catch (_: DateTimeParseException) {
+            null
+        }
+    }
+
+    internal fun exifAlt(exif: ExifInterface): Double? {
+        val sign = when (exif.getAttributeInt(ExifInterface.TAG_GPS_ALTITUDE_REF, -1)) {
+            0 -> 1
+            1 -> -1
+            else -> return null
+        }
+        return exif.getAttributeDouble(ExifInterface.TAG_GPS_ALTITUDE, Double.NaN)
+            .takeIf { it.isFinite() && it >= 0 }?.times(sign)
     }
 }

@@ -21,6 +21,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -50,8 +51,10 @@ import com.subhashh.lumen.ui.icons.LumenIcons
 import com.subhashh.lumen.ui.theme.LocalDarkTheme
 import com.subhashh.lumen.ui.theme.LocalGlassColors
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.maplibre.android.MapLibre
 import org.maplibre.android.camera.CameraPosition
 import org.maplibre.android.geometry.LatLng
@@ -166,7 +169,7 @@ object PhotoMaps {
 
 /**
  * The map in a photo's details: a still of the spot with a pin, tap to open the full map.
- * Hides itself when the map can't be drawn (offline), leaving the place name below it.
+ * Keeps a loading or failure message separate from the locally resolved location.
  */
 @Composable
 fun MapPreview(point: GeoPoint, onOpen: () -> Unit, modifier: Modifier = Modifier) {
@@ -176,17 +179,29 @@ fun MapPreview(point: GeoPoint, onOpen: () -> Unit, modifier: Modifier = Modifie
     BoxWithConstraints(modifier) {
         val w = constraints.maxWidth
         val h = constraints.maxHeight
-        val bitmap by produceState(PhotoMaps.cached(point, dark, w, h), point, dark, w, h) {
-            if (value == null) value = runCatching { PhotoMaps.preview(context, point, dark, w, h, density) }.getOrNull()
+        val result by key(point, dark, w, h, density) {
+            produceState<Result<Bitmap?>?>(PhotoMaps.cached(point, dark, w, h)?.let { Result.success(it) }) {
+                if (value == null && w > 0 && h > 0) {
+                    value = try {
+                        Result.success(withTimeoutOrNull(12_000) { PhotoMaps.preview(context, point, dark, w, h, density) })
+                    } catch (error: CancellationException) {
+                        throw error
+                    } catch (error: Exception) {
+                        Result.failure(error)
+                    }
+                }
+            }
         }
-        val image = bitmap
+        val image = result?.getOrNull()
         if (image != null) {
             Box(Modifier.fillMaxSize().pressable(onOpen, pressedScale = 0.97f)) {
                 Image(image.asImageBitmap(), contentDescription = stringResource(R.string.viewer_map), contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
                 Pin(Modifier.align(Alignment.Center))
             }
         } else {
-            Box(Modifier.fillMaxSize().background(LocalGlassColors.current.selection))
+            Box(Modifier.fillMaxSize().background(LocalGlassColors.current.selection), contentAlignment = Alignment.Center) {
+                Text(stringResource(if (result == null) R.string.viewer_map_loading else R.string.viewer_map_unavailable))
+            }
         }
     }
 }

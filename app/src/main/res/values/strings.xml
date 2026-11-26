@@ -1058,6 +1058,15 @@
         <item quantity="other">%d channels</item>
     </plurals>
     <string name="viewer_location">Location</string>
+    <string name="viewer_location_absent">No GPS coordinates in this file</string>
+    <string name="viewer_location_original_unavailable">Couldn’t open the original file to read GPS</string>
+    <string name="viewer_location_read_failed">Couldn’t read location metadata</string>
+    <string name="viewer_location_invalid">Location metadata is invalid</string>
+    <string name="viewer_place_unavailable">Place name unavailable</string>
+    <string name="viewer_map_loading">Loading map…</string>
+    <string name="viewer_map_unavailable">Map unavailable</string>
+    <string name="viewer_date_unavailable">Capture date unavailable</string>
+    <string name="viewer_focal_equivalent">%1$d mm equivalent</string>
     <string name="viewer_open_in_maps">Open in Maps</string>
     <!-- Which way the camera faced, e.g. "Facing NE". -->
     <string name="viewer_facing">Facing %1$s</string>

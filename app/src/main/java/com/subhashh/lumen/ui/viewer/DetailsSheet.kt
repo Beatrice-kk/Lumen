@@ -58,6 +58,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -75,6 +76,7 @@ import com.subhashh.lumen.data.CameraInfo
 import com.subhashh.lumen.data.GeoPoint
 import com.subhashh.lumen.data.MediaDetails
 import com.subhashh.lumen.data.MediaDetailsLoader
+import com.subhashh.lumen.data.LocationStatus
 import com.subhashh.lumen.data.MediaItem
 import com.subhashh.lumen.data.MediaSource
 import com.subhashh.lumen.data.PlaceLookup
@@ -92,6 +94,7 @@ import com.subhashh.lumen.ui.people.FaceAvatar
 import com.subhashh.lumen.ui.transition.coverCell
 import com.subhashh.lumen.ui.theme.LocalGlassColors
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withContext
 import java.time.Instant
 import java.time.ZoneId
@@ -152,8 +155,8 @@ fun DetailsSheet(
     val context = LocalContext.current
     val colors = sheetColors()
     val glass = LocalGlassColors.current
-    val details by produceState<MediaDetails?>(null, item.id, locationRefresh) {
-        value = MediaDetailsLoader.load(context, item)
+    val details by key(item.uri, item.modified, locationRefresh) {
+        produceState<MediaDetails?>(null) { value = MediaDetailsLoader.load(context, item) }
     }
     // Every face here, read again when faces change (one was just named).
     val faceVersion by FaceStore.changes.collectAsState()
@@ -308,20 +311,22 @@ fun DetailsSheet(
                 Spacer(Modifier.height(10.dp))
                 Group(colors) { LocationGroup(d, d.location, showMaps, colors, onOpenMap) }
             }
-            !d.locationReadable -> {
+            else -> {
                 Spacer(Modifier.height(10.dp))
                 Group(colors) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(LumenIcons.Location, null, tint = colors.secondary, modifier = Modifier.size(20.dp))
                         Spacer(Modifier.width(10.dp))
                         Text(
-                            stringResource(R.string.viewer_allow_location),
+                            stringResource(locationStatusLabel(d.locationStatus)),
                             color = colors.secondary,
                             fontSize = 14.sp,
                             modifier = Modifier.weight(1f),
                         )
-                        Spacer(Modifier.width(8.dp))
-                        Action(stringResource(R.string.common_allow), colors, onAllowLocation)
+                        if (d.locationStatus == LocationStatus.PermissionRequired) {
+                            Spacer(Modifier.width(8.dp))
+                            Action(stringResource(R.string.common_allow), colors, onAllowLocation)
+                        }
                     }
                 }
             }
@@ -333,7 +338,7 @@ fun DetailsSheet(
         Group(colors) { FileGroup(item, d, colors, onRename) }
 
         Spacer(Modifier.height(10.dp))
-        Group(colors) { AllMetadataGroup(item, d.locationReadable, colors) }
+        Group(colors) { AllMetadataGroup(item, d.locationStatus, colors) }
     }
 }
 
@@ -533,11 +538,13 @@ private fun exportSubtitles(context: Context, item: MediaItem, body: String, ext
 
 /** Every tag in the file, folded away until asked for. */
 @Composable
-private fun AllMetadataGroup(item: MediaItem, canReadLocation: Boolean, colors: SheetColors) {
+private fun AllMetadataGroup(item: MediaItem, locationStatus: LocationStatus, colors: SheetColors) {
     val context = LocalContext.current
-    var open by remember(item.id) { mutableStateOf(false) }
-    val tags by produceState(emptyList<Pair<String, String>>(), item.id, open) {
-        if (open) value = AllMetadata.read(context, item, canReadLocation)
+    var open by remember(item.uri) { mutableStateOf(false) }
+    val tags by key(item.uri, item.modified, open, locationStatus) {
+        produceState(emptyList<Pair<String, String>>()) {
+            if (open) value = AllMetadata.read(context, item)
+        }
     }
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -577,10 +584,18 @@ private fun AllMetadataGroup(item: MediaItem, canReadLocation: Boolean, colors: 
 /** Date, time, and the time zone it was taken in when EXIF says so. */
 @Composable
 private fun WhenHeader(item: MediaItem, d: MediaDetails?, colors: SheetColors, onAdjustDate: (MediaItem) -> Unit) {
-    val here = Instant.ofEpochMilli(item.takenAt).atZone(ZoneId.systemDefault())
+    val knownTime = item.takenAt.takeIf { it != 0L }?.let(Instant::ofEpochMilli)
+    val capture = d?.captureDate
     // EXIF's offset: show the clock as it was where the photo was taken, and ours if it differs.
-    val there = d?.offset?.let { runCatching { ZoneOffset.of(it) }.getOrNull() }
-        ?.let { Instant.ofEpochMilli(item.takenAt).atOffset(it) }
+    val there = d?.offset?.let { runCatching { ZoneOffset.of(it) }.getOrNull() }?.let { offset ->
+        capture?.atOffset(offset) ?: knownTime?.atOffset(offset)
+    }
+    val here = (there?.toInstant() ?: knownTime)?.atZone(ZoneId.systemDefault())
+    val displayed = there?.toLocalDateTime() ?: capture ?: here?.toLocalDateTime()
+    if (displayed == null) {
+        if (d != null) Text(stringResource(R.string.viewer_date_unavailable), color = colors.secondary)
+        return
+    }
     val time = DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT)
     val zone = DateTimeFormatter.ofPattern("OOOO", Locale.getDefault())
     val yourTime = stringResource(R.string.viewer_your_time)
@@ -592,7 +607,7 @@ private fun WhenHeader(item: MediaItem, d: MediaDetails?, colors: SheetColors, o
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 4.dp)) {
             Column(Modifier.weight(1f)) {
                 Text(
-                    day.format(there ?: here) + "  •  " + time.format(there ?: here),
+                    day.format(displayed) + "  •  " + time.format(displayed),
                     color = colors.text,
                     fontSize = 18.sp,
                     lineHeight = 24.sp,
@@ -600,7 +615,7 @@ private fun WhenHeader(item: MediaItem, d: MediaDetails?, colors: SheetColors, o
                 if (there != null) {
                     val line = buildString {
                         append(zone.format(there))
-                        if (there.offset != here.offset) append("  ·  ").append(yourTime.format(here.format(time)))
+                        if (here != null && there.offset != here.offset) append("  ·  ").append(yourTime.format(here.format(time)))
                     }
                     Text(line, color = colors.secondary, fontSize = 14.sp)
                 }
@@ -612,16 +627,16 @@ private fun WhenHeader(item: MediaItem, d: MediaDetails?, colors: SheetColors, o
     Row(verticalAlignment = Alignment.Top, modifier = Modifier.padding(horizontal = 4.dp)) {
         Column(Modifier.weight(1f)) {
             Text(
-                DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL).format(there ?: here),
+                DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL).format(displayed),
                 color = colors.text,
                 fontSize = 20.sp,
                 fontWeight = Lumen.type.emphasis,
             )
             val line = buildString {
-                append(time.format(there ?: here))
+                append(time.format(displayed))
                 if (there != null) {
                     append("  ·  ").append(zone.format(there))
-                    if (there.offset != here.offset) append("  ·  ").append(yourTime.format(here.format(time)))
+                    if (here != null && there.offset != here.offset) append("  ·  ").append(yourTime.format(here.format(time)))
                 }
             }
             Text(line, color = colors.secondary, fontSize = 15.sp)
@@ -794,10 +809,36 @@ private fun audioLine(context: Context, v: VideoInfo): String? {
     return listOfNotNull(context.getString(R.string.viewer_audio, codec), channels, rate).joinToString("  ·  ")
 }
 
+private fun locationStatusLabel(status: LocationStatus): Int = when (status) {
+    LocationStatus.Available -> R.string.viewer_location
+    LocationStatus.Absent -> R.string.viewer_location_absent
+    LocationStatus.PermissionRequired -> R.string.viewer_allow_location
+    LocationStatus.OriginalUnavailable -> R.string.viewer_location_original_unavailable
+    LocationStatus.ReadFailed -> R.string.viewer_location_read_failed
+    LocationStatus.Invalid -> R.string.viewer_location_invalid
+}
+
+@Composable
+private fun photoPlace(location: GeoPoint): String? {
+    val context = LocalContext.current
+    val result by key(location) {
+        produceState<String?>(null) {
+            value = try {
+                PlaceLookup.describe(context, location) ?: context.getString(R.string.viewer_place_unavailable)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                context.getString(R.string.viewer_place_unavailable)
+            }
+        }
+    }
+    return result
+}
+
 @Composable
 private fun LocationGroup(d: MediaDetails, location: GeoPoint, showMaps: Boolean, colors: SheetColors, onOpenMap: (GeoPoint) -> Unit) {
     val context = LocalContext.current
-    val place by produceState<String?>(null, location) { value = PlaceLookup.describe(context, location) }
+    val place = photoPlace(location)
     if (showMaps) {
         MapPreview(
             location,
@@ -860,8 +901,8 @@ private fun FileGroup(item: MediaItem, d: MediaDetails, colors: SheetColors, onR
 
 private fun exposureFacts(context: Context, c: CameraInfo) = buildList {
     c.iso?.let { add("ISO $it") }
-    // The 35 mm equivalent says how wide the shot is; the real focal length means little on phones.
-    (c.focal35mm?.let { "$it mm" } ?: c.focalLengthMm?.let { "${formatNumber(it)} mm" })?.let(::add)
+    c.focalLengthMm?.let { add("${formatNumber(it)} mm") }
+    c.focal35mm?.let { add(context.getString(R.string.viewer_focal_equivalent, it)) }
     c.aperture?.let { add("ƒ${formatNumber(it)}") }
     c.exposure?.let { add(if (it < 1) "1/${(1 / it).roundToInt()} s" else "${formatNumber(it)} s") }
     c.exposureBias?.takeIf { abs(it) >= 0.05 }?.let { add("%+.1f EV".format(Locale.US, it)) }
@@ -1054,7 +1095,7 @@ private fun MaterialDetails(
         // Where: the place's name, the spot, and a map of it when maps are on.
         val location = d.location
         if (location != null) {
-            val place by produceState<String?>(null, location) { value = PlaceLookup.describe(context, location) }
+            val place = photoPlace(location)
             val extra = listOfNotNull(
                 formatCoordinates(context, location),
                 d.altitude?.let { "${it.roundToInt()} m" },
@@ -1075,18 +1116,20 @@ private fun MaterialDetails(
                     null
                 },
             )
-        } else if (!d.locationReadable) {
+        } else {
             DetailRow(
                 LumenIcons.Location,
-                stringResource(R.string.viewer_allow_location),
+                stringResource(locationStatusLabel(d.locationStatus)),
                 colors,
-                trailing = { Action(stringResource(R.string.common_allow), colors, onAllowLocation) },
+                trailing = if (d.locationStatus == LocationStatus.PermissionRequired) {
+                    { Action(stringResource(R.string.common_allow), colors, onAllowLocation) }
+                } else null,
             )
         }
 
         // Every tag in the file, folded away until asked for.
         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).background(colors.group).padding(horizontal = 16.dp, vertical = 16.dp)) {
-            AllMetadataGroup(item, d.locationReadable, colors)
+            AllMetadataGroup(item, d.locationStatus, colors)
         }
     }
 }

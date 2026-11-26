@@ -3,7 +3,6 @@ package com.subhashh.lumen.data
 import android.content.Context
 import android.media.MediaExtractor
 import android.media.MediaMetadataRetriever
-import android.provider.MediaStore
 import androidx.exifinterface.media.ExifInterface
 import com.subhashh.lumen.R
 import kotlinx.coroutines.Dispatchers
@@ -33,11 +32,10 @@ object AllMetadata {
             .sortedBy { it.first }
     }
 
-    suspend fun read(context: Context, item: MediaItem, canReadLocation: Boolean): List<Pair<String, String>> = withContext(Dispatchers.IO) {
-        val uri = if (canReadLocation && ExternalMedia.isMediaStore(item.uri)) MediaStore.setRequireOriginal(item.uri) else item.uri
-        runCatching {
+    suspend fun read(context: Context, item: MediaItem): List<Pair<String, String>> = withContext(Dispatchers.IO) {
+        val source = readMetadataSource(context, item.uri) { uri ->
             if (item.isVideo) {
-                buildList {
+                buildList<Pair<String, String>> {
                     MediaMetadataRetriever().use { r ->
                         r.setDataSource(context, uri)
                         for ((name, key) in RetrieverKeys) r.extractMetadata(key)?.takeIf { it.isNotBlank() }?.let { add(name to it) }
@@ -54,11 +52,13 @@ object AllMetadata {
                     }
                 }
             } else {
-                context.contentResolver.openInputStream(uri)?.use { stream ->
-                    val exif = ExifInterface(stream)
-                    ExifTags.mapNotNull { tag -> exif.getAttribute(tag)?.trim()?.takeIf { it.isNotEmpty() }?.let { tag to it.take(300) } }
-                }.orEmpty()
+                val exif = openExif(context, uri)
+                ExifTags.mapNotNull { tag -> exif.getAttribute(tag)?.trim()?.takeIf { it.isNotEmpty() }?.let { tag to it.take(300) } }
             }
-        }.getOrDefault(emptyList())
+        }
+        val tags = source.value.orEmpty()
+        if (source.locationFailure == null) tags else tags.filterNot { (tag) ->
+            tag == "LOCATION" || tag.startsWith("GPS")
+        }
     }
 }

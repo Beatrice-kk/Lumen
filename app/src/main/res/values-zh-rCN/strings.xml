@@ -816,6 +816,15 @@
         <item quantity="other">%d 个声道</item>
     </plurals>
     <string name="viewer_location">位置</string>
+    <string name="viewer_location_absent">文件中没有 GPS 坐标</string>
+    <string name="viewer_location_original_unavailable">无法打开原始文件读取 GPS</string>
+    <string name="viewer_location_read_failed">无法读取位置元数据</string>
+    <string name="viewer_location_invalid">位置元数据无效</string>
+    <string name="viewer_place_unavailable">暂无地名</string>
+    <string name="viewer_map_loading">正在加载地图…</string>
+    <string name="viewer_map_unavailable">地图暂不可用</string>
+    <string name="viewer_date_unavailable">拍摄日期未知</string>
+    <string name="viewer_focal_equivalent">等效 %1$d mm</string>
     <string name="viewer_open_in_maps">在地图中打开</string>
     <string name="viewer_facing">朝向%1$s</string>
     <string name="viewer_compass_n">北</string>

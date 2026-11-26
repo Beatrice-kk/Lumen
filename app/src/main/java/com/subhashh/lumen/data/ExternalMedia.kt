@@ -41,7 +41,7 @@ object ExternalMedia {
             var width = 0
             var height = 0
             var durationMs = 0L
-            var takenAt = System.currentTimeMillis()
+            var takenAt = 0L
             if (isVideo) {
                 MediaMetadataRetriever().use { r ->
                     r.setDataSource(context, uri)
