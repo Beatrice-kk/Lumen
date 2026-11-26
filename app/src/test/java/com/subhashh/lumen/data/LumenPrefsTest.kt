@@ -47,6 +47,19 @@ class LumenPrefsTest {
     }
 
     @Test
+    fun motionPhotoPreferencesDefaultOnAndPersistIndependentlyOfVideo() {
+        assertTrue(prefs.motionPhotoAutoplay)
+        assertTrue(prefs.motionPhotoSound)
+
+        prefs.motionPhotoAutoplay = false
+        prefs.motionPhotoSound = false
+        val again = LumenPrefs(context)
+        assertFalse(again.motionPhotoAutoplay)
+        assertFalse(again.motionPhotoSound)
+        assertTrue(again.videoAutoplay)
+    }
+
+    @Test
     fun unknownEnumNamesFallBackToDefaults() {
         // A setting renamed or removed in a later version, or a hand-edited backup.
         raw.edit()

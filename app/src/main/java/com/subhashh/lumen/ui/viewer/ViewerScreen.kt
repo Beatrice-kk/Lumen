@@ -117,8 +117,11 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.media3.common.Player
+import androidx.media3.common.Timeline
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.SeekParameters
 import androidx.media3.ui.compose.state.rememberPlayPauseButtonState
 import com.kyant.backdrop.Backdrop
@@ -132,7 +135,10 @@ import com.subhashh.lumen.ui.components.GlassIconButton
 import com.subhashh.lumen.ui.components.glass
 import com.subhashh.lumen.ui.theme.LocalGlassColors
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -275,16 +281,31 @@ fun ViewerScreen(
     DisposableEffect(Unit) {
         onDispose { com.subhashh.lumen.ai.Cutout.release() }
     }
-    LaunchedEffect(current?.id) { cutout.clear() }
-    val cutOut: (MediaItem, Offset, Offset, Rect) -> Unit = { item, fraction, at, bounds ->
+    var cutoutWork by remember { mutableStateOf<Job?>(null) }
+    var motionCutoutFinger by remember { mutableStateOf<Long?>(null) }
+    fun cancelMotionCutout() {
+        if (motionCutoutFinger != null && cutout.result == null) {
+            cutoutWork?.cancel()
+            cutout.clear()
+        }
+        motionCutoutFinger = null
+    }
+    LaunchedEffect(current?.uri, current?.modified) {
+        cutoutWork?.cancel()
+        motionCutoutFinger = null
+        cutout.clear()
+    }
+    fun cutOut(item: MediaItem, fraction: Offset, at: Offset, bounds: Rect, finger: Long? = null) {
         if (!com.subhashh.lumen.ai.Cutout.available(context)) {
             android.widget.Toast.makeText(context, R.string.cutout_download, android.widget.Toast.LENGTH_LONG).show()
         } else {
+            cutoutWork?.cancel()
+            motionCutoutFinger = finger
             cutout.start(item, at, bounds)
-            scope.launch {
+            cutoutWork = scope.launch {
                 val result = com.subhashh.lumen.ai.Cutout.cut(context, item.toRef(), fraction.x, fraction.y)
                 when {
-                    cutout.item?.id != item.id -> result?.bitmap?.recycle()
+                    cutout.item?.uri != item.uri -> result?.bitmap?.recycle()
                     result == null -> {
                         cutout.clear()
                         android.widget.Toast.makeText(context, R.string.cutout_nothing, android.widget.Toast.LENGTH_SHORT).show()
@@ -400,41 +421,105 @@ fun ViewerScreen(
         val item = current ?: return@produceState
         if (!inHidden && com.subhashh.lumen.data.MotionPhotos.canPlay(context, item)) value = item.uri
     }
-    var motionRequested by remember(current?.uri, current?.modified) { mutableStateOf(false) }
+    val session = remember(current?.uri, current?.modified) { MotionPhotoSession() }
     val motionAvailable = current != null && motionPhoto == current.uri
-    val playingMotion = motionRequested && motionAvailable && !parked && !motion.infoOpen &&
-        !pager.isScrollInProgress && !slideshow
-    LaunchedEffect(playingMotion, motionRequested) {
-        if (!playingMotion) motionRequested = false
+    val prefs = remember(context) { LumenPrefs(context) }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    var foreground by remember(lifecycle) { mutableStateOf(lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) }
+    fun sceneSettled() = foreground && !parked && atRest && !motion.dragging && !motion.infoOpen &&
+        !sheetVisible && !pager.isScrollInProgress && pager.currentPage == pager.settledPage &&
+        !slideshow && !moreOpen
+    fun isCurrentPhoto(item: MediaItem?): Boolean {
+        val shown = pages.value.getOrNull(pager.currentPage)
+        return item != null && shown?.uri == item.uri && shown.modified == item.modified
     }
-    LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { motionRequested = false }
-    val player = rememberViewerPlayer(current, playingMotion)
-    var motionFrame by remember(playingMotion, current?.uri) { mutableStateOf(false) }
-    DisposableEffect(player, playingMotion) {
-        val listener = object : Player.Listener {
-            override fun onRenderedFirstFrame() {
-                if (player?.currentMediaItem?.mediaId == MotionClipMediaId && !motionFrame) {
-                    motionFrame = true
-                    android.util.Log.i(MotionPlaybackTag, "First video frame rendered")
-                }
-            }
-
-            override fun onPlaybackStateChanged(playbackState: Int) {
-                if (player?.currentMediaItem?.mediaId == MotionClipMediaId && playbackState == Player.STATE_ENDED) {
-                    motionRequested = false
-                    android.util.Log.i(MotionPlaybackTag, "Motion clip ended")
-                }
-            }
-
-            override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
-                if (player?.currentMediaItem?.mediaId != MotionClipMediaId) return
-                motionRequested = false
-                android.util.Log.w(MotionPlaybackTag, "Motion clip failed with ${error.errorCodeName}")
-                android.widget.Toast.makeText(context, R.string.viewer_motion_photo_failed, android.widget.Toast.LENGTH_SHORT).show()
+    val settled = sceneSettled()
+    val motionAllowed = motionAvailable && settled && !cutout.open
+    val playback = session.playback.takeIf { motionAllowed }
+    val player = rememberViewerPlayer(current, playback, session)
+    fun stopMotion() {
+        session.cancel()
+        player?.stopMotionClip()
+    }
+    fun openDetails() {
+        stopMotion()
+        motion.openInfo()
+    }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { foreground = true }
+    LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) {
+        foreground = false
+        stopMotion()
+        cancelMotionCutout()
+    }
+    LaunchedEffect(settled, session) {
+        if (!settled) {
+            stopMotion()
+            cancelMotionCutout()
+        }
+    }
+    LaunchedEffect(session, motionAllowed, session.fullPhoto, session.autoHandled, zoomed) {
+        if (!prefs.motionPhotoAutoplay || !motionAllowed || !session.fullPhoto || session.autoHandled || zoomed) return@LaunchedEffect
+        delay(MotionAutoplayDelayMs)
+        if (sceneSettled() && session.fullPhoto && !zoomed && !cutout.open &&
+            isCurrentPhoto(current)
+        ) session.play(MotionPlayMode.Automatic)
+    }
+    val hold = session.pending
+    LaunchedEffect(session, hold, motionAllowed) {
+        val item = current ?: return@LaunchedEffect
+        if (hold == null || !motionAllowed) return@LaunchedEffect
+        val fraction = hold.fraction
+        val subject = if (fraction == null || !com.subhashh.lumen.ai.Cutout.available(context)) {
+            false
+        } else {
+            val probe = async { com.subhashh.lumen.ai.Cutout.hitsSubject(context, item.toRef(), fraction.x, fraction.y) }
+            try {
+                withTimeoutOrNull(MotionHitBudgetMs) { probe.await() } ?: false
+            } finally {
+                probe.cancel()
             }
         }
-        if (playingMotion) player?.addListener(listener)
-        onDispose { if (playingMotion) player?.removeListener(listener) }
+        if (!sceneSettled() || !isCurrentPhoto(item)) return@LaunchedEffect
+        if (session.resolve(hold, subject) && subject && fraction != null) {
+            android.util.Log.i(MotionPlaybackTag, "Hold selected cutout")
+            cutOut(item, fraction, hold.at, hold.bounds, hold.finger)
+        }
+    }
+    var motionFrame by remember(playback, current?.uri) { mutableStateOf(false) }
+    DisposableEffect(player, playback) {
+        if (player == null || playback == null) return@DisposableEffect onDispose {}
+        val window = Timeline.Window()
+        fun belongsToRequest(event: AnalyticsListener.EventTime): Boolean =
+            session.playback === playback && event.windowIndex in 0 until event.timeline.windowCount &&
+                event.timeline.getWindow(event.windowIndex, window).mediaItem.mediaId == playback.mediaId
+        val listener = object : AnalyticsListener {
+            override fun onRenderedFirstFrame(eventTime: AnalyticsListener.EventTime, output: Any, renderTimeMs: Long) {
+                if (!motionFrame && belongsToRequest(eventTime)) {
+                    motionFrame = true
+                    android.util.Log.i(MotionPlaybackTag, "${playback.mode} first frame")
+                }
+            }
+
+            override fun onPlaybackStateChanged(eventTime: AnalyticsListener.EventTime, state: Int) {
+                if (state == Player.STATE_ENDED && belongsToRequest(eventTime)) {
+                    session.end(playback)
+                    player.stopMotionClip()
+                    android.util.Log.i(MotionPlaybackTag, "${playback.mode} ended")
+                }
+            }
+
+            override fun onPlayerError(eventTime: AnalyticsListener.EventTime, error: androidx.media3.common.PlaybackException) {
+                if (!belongsToRequest(eventTime)) return
+                session.end(playback)
+                player.stopMotionClip()
+                android.util.Log.w(MotionPlaybackTag, "Motion clip failed with ${error.errorCodeName}")
+                if (playback.mode != MotionPlayMode.Automatic) {
+                    android.widget.Toast.makeText(context, R.string.viewer_motion_photo_failed, android.widget.Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+        player.addAnalyticsListener(listener)
+        onDispose { player.removeAnalyticsListener(listener) }
     }
     LaunchedEffect(parked) {
         if (parked) {
@@ -539,6 +624,8 @@ fun ViewerScreen(
         // (the details sheet slides over it without moving it) — so the close transition can fly
         // from exactly there.
         val close: (velocity: Velocity) -> Unit = { velocity ->
+            stopMotion()
+            cancelMotionCutout()
             val index = pager.currentPage
             val item = items.getOrNull(index)
             val rect = item?.let {
@@ -653,9 +740,22 @@ fun ViewerScreen(
                         onZoomedChange = { zoomed = it },
                         onTap = toggleChrome,
                         liveText = if (isCurrent) liveText else null,
-                        onLongPress = if (playingMotion) null else { fraction, at, bounds -> cutOut(item, fraction, at, bounds) },
+                        onLongPress = { fraction, at, bounds -> cutOut(item, fraction, at, bounds) },
                         outline = outline?.takeIf { isCurrent && it.first == item.id }?.second,
-                        motionPlayer = player?.takeIf { isCurrent && playingMotion },
+                        motionSession = session.takeIf { isCurrent && motionAvailable },
+                        onMotionDown = {
+                            if (!motionAllowed) null else session.down().also { player?.stopMotionClip() }
+                        },
+                        onMotionEnd = { finger, cancelled ->
+                            val before = session.playback
+                            session.release(finger)
+                            if (before != null && session.playback == null) {
+                                player?.stopMotionClip()
+                                android.util.Log.i(MotionPlaybackTag, if (cancelled) "Hold cancelled" else "Hold released")
+                            }
+                            if (cancelled && motionCutoutFinger == finger) cancelMotionCutout()
+                        },
+                        motionPlayer = player?.takeIf { isCurrent && playback != null },
                         showMotionFrame = motionFrame,
                         modifier = pageModifier,
                     )
@@ -702,7 +802,7 @@ fun ViewerScreen(
                         onBack = { close(Velocity.Zero) },
                         // Material's top row: Favourite (not for Hidden, the trash or another app's file), and the date opens Details.
                         onFavorite = if (Lumen.material && !inTrash && !inHidden && !external) ({ toggleFavorite(current) }) else null,
-                        onDetails = motion::openInfo,
+                        onDetails = ::openDetails,
                         // Recently Deleted items only get restore / delete forever.
                         onMore = if (inTrash || inHidden) null else ({ moreOpen = !moreOpen }),
                         // Live Text's button: only when the photo has text.
@@ -722,14 +822,27 @@ fun ViewerScreen(
                             .padding(horizontal = 16.dp, vertical = 12.dp),
                     ) {
                         if (motionAvailable && !motion.infoOpen) {
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                            Row(
+                                Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    stringResource(R.string.viewer_motion_live),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = LocalGlassColors.current.content,
+                                    modifier = Modifier.background(Color.Black.copy(alpha = 0.45f), CircleShape)
+                                        .padding(horizontal = 8.dp, vertical = 3.dp),
+                                )
                                 com.subhashh.lumen.ui.components.GlassIconButton(
                                     backdrop = backdrop,
-                                    icon = if (playingMotion) LumenIcons.Pause else LumenIcons.Play,
+                                    icon = if (playback != null) LumenIcons.Pause else LumenIcons.Play,
                                     contentDescription = stringResource(
-                                        if (playingMotion) R.string.viewer_motion_photo_stop else R.string.viewer_motion_photo_play,
+                                        if (playback != null) R.string.viewer_motion_photo_stop else R.string.viewer_motion_photo_play,
                                     ),
-                                    onClick = { motionRequested = !motionRequested },
+                                    onClick = {
+                                        if (session.playback != null) stopMotion()
+                                        else if (motionAllowed) session.play(MotionPlayMode.Button)
+                                    },
                                 )
                             }
                             Spacer(Modifier.height(8.dp))
@@ -788,7 +901,7 @@ fun ViewerScreen(
                                     backdrop = backdrop,
                                     icon = LumenIcons.Info,
                                     contentDescription = stringResource(R.string.common_details),
-                                    onClick = motion::openInfo,
+                                    onClick = ::openDetails,
                                 )
                             } else if (inHidden) {
                                 GlassIconButton(
@@ -801,7 +914,7 @@ fun ViewerScreen(
                                     backdrop = backdrop,
                                     icon = LumenIcons.Info,
                                     contentDescription = stringResource(R.string.common_details),
-                                    onClick = motion::openInfo,
+                                    onClick = ::openDetails,
                                 )
                                 GlassIconButton(
                                     backdrop = backdrop,
@@ -849,7 +962,7 @@ fun ViewerScreen(
                                     backdrop = backdrop,
                                     icon = LumenIcons.Info,
                                     contentDescription = stringResource(R.string.common_details),
-                                    onClick = motion::openInfo,
+                                    onClick = ::openDetails,
                                 )
                                 if (onEdit != null && (PhotoEditSaver.canEdit(current) || VideoEditSaver.canEdit(current))) {
                                     GlassIconButton(
@@ -858,6 +971,7 @@ fun ViewerScreen(
                                         contentDescription = stringResource(R.string.editor_edit),
                                         onClick = {
                                             // The editor has its own player; two would talk over each other.
+                                            stopMotion()
                                             player?.pause()
                                             onEdit(current)
                                         },
@@ -1376,7 +1490,7 @@ private fun SubtitleOverlay(item: MediaItem, player: Player, modifier: Modifier 
 private fun recoverFromDecoderLoss(player: ExoPlayer) = object : Player.Listener {
     private var tries = 0
     private val handler = Handler(Looper.getMainLooper())
-    private val retry = Runnable { player.prepare() }
+    private val retry = Runnable { if (!player.isMotionClip()) player.prepare() }
 
     override fun onMediaItemTransition(mediaItem: PlayerMediaItem?, reason: Int) {
         tries = 0
@@ -1388,6 +1502,7 @@ private fun recoverFromDecoderLoss(player: ExoPlayer) = object : Player.Listener
     }
 
     override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+        if (player.isMotionClip()) return
         val delay = RetryDelaysMs.getOrNull(tries++) ?: return
         android.util.Log.w("LumenVideo", "Playback error, preparing again in $delay ms", error)
         handler.removeCallbacks(retry)
@@ -1409,7 +1524,11 @@ private fun formatSpeed(speed: Float): String =
  * otherwise land on the first frames of the close animation.
  */
 @Composable
-private fun rememberViewerPlayer(current: MediaItem?, playMotionPhoto: Boolean): Player? {
+private fun rememberViewerPlayer(
+    current: MediaItem?,
+    playback: MotionPlayback?,
+    session: MotionPhotoSession,
+): ExoPlayer? {
     val context = LocalContext.current
     var player by remember { mutableStateOf<ExoPlayer?>(null) }
     DisposableEffect(Unit) {
@@ -1419,9 +1538,10 @@ private fun rememberViewerPlayer(current: MediaItem?, playMotionPhoto: Boolean):
             Handler(Looper.getMainLooper()).postDelayed({ p.release() }, PlayerReleaseDelayMs)
         }
     }
-    LaunchedEffect(current?.uri, playMotionPhoto) {
+    LaunchedEffect(current?.uri, current?.modified, playback) {
+        if (playback != null && session.playback !== playback) return@LaunchedEffect
         val p = player
-        if (current != null && (current.isVideo || playMotionPhoto)) {
+        if (current != null && (current.isVideo || playback != null)) {
             // Read per video, so a change in Settings applies to the next one.
             val prefs = LumenPrefs(context)
             val active = p ?: ExoPlayer.Builder(context)
@@ -1433,20 +1553,25 @@ private fun rememberViewerPlayer(current: MediaItem?, playMotionPhoto: Boolean):
                     it.addListener(recoverFromDecoderLoss(it))
                 }
             active.repeatMode = if (current.isVideo && prefs.videoLoop) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
-            active.volume = if (prefs.videoMuted) 0f else 1f
-            if (playMotionPhoto) {
-                val clip = PlayerMediaItem.Builder().setUri(current.uri).setMediaId(MotionClipMediaId).build()
+            active.volume = when {
+                playback?.mode == MotionPlayMode.Automatic -> 0f
+                playback != null -> if (prefs.motionPhotoSound) 1f else 0f
+                else -> if (prefs.videoMuted) 0f else 1f
+            }
+            if (playback != null) {
+                val clip = PlayerMediaItem.Builder().setUri(current.uri).setMediaId(playback.mediaId).build()
                 // Media3 reads the XMP directory and seeks to the MP4 inside the original JPEG.
                 // The file stays in place and no extracted clip is created.
                 val source = ProgressiveMediaSource.Factory(
                     VaultDataSource.Factory(context), ExtractorsFactory { arrayOf(JpegExtractor()) },
                 )
                 active.setMediaSource(source.createMediaSource(clip))
+                active.setPlaybackSpeed(1f)
             } else {
                 active.setMediaItem(PlayerMediaItem.fromUri(current.uri))
             }
             active.prepare()
-            active.playWhenReady = playMotionPhoto || prefs.videoAutoplay
+            active.playWhenReady = playback != null || prefs.videoAutoplay
         } else if (p != null) {
             p.stop()
             p.clearMediaItems()
@@ -1456,9 +1581,21 @@ private fun rememberViewerPlayer(current: MediaItem?, playMotionPhoto: Boolean):
     return player
 }
 
+private fun Player.isMotionClip(): Boolean =
+    currentMediaItem?.mediaId?.startsWith(MotionPhotoSession.MediaPrefix) == true
+
+private fun Player.stopMotionClip() {
+    if (!isMotionClip()) return
+    volume = 0f
+    pause()
+    stop()
+    clearMediaItems()
+}
+
 /** Long enough for the close animation to finish before the player's blocking teardown. */
 private const val PlayerReleaseDelayMs = 700L
-private const val MotionClipMediaId = "lumen-motion-photo"
+private const val MotionAutoplayDelayMs = 320L
+private const val MotionHitBudgetMs = 1_800L
 private const val MotionPlaybackTag = "LumenMotionPhoto"
 
 /** Immersive mode while the chrome is hidden, like iOS Photos. */

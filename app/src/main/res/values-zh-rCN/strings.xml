@@ -1106,4 +1106,9 @@
     <string name="viewer_motion_photo_play">播放动态照片</string>
     <string name="viewer_motion_photo_stop">停止播放动态照片</string>
     <string name="viewer_motion_photo_failed">无法播放这张动态照片</string>
+    <string name="viewer_motion_live">LIVE</string>
+    <string name="settings_autoplay_motion_photos">自动播放动态照片</string>
+    <string name="settings_autoplay_motion_photos_description">照片停稳后静音播放一次</string>
+    <string name="settings_motion_photo_sound">动态照片声音</string>
+    <string name="settings_motion_photo_sound_description">长按或点播放时播放声音</string>
 </resources>

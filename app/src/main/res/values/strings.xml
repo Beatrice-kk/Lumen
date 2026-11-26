@@ -1478,4 +1478,9 @@
     <string name="viewer_motion_photo_play">Play motion photo</string>
     <string name="viewer_motion_photo_stop">Stop motion photo</string>
     <string name="viewer_motion_photo_failed">Could not play this motion photo</string>
+    <string name="viewer_motion_live">LIVE</string>
+    <string name="settings_autoplay_motion_photos">Motion Photo autoplay</string>
+    <string name="settings_autoplay_motion_photos_description">Play once without sound when a photo settles</string>
+    <string name="settings_motion_photo_sound">Motion Photo sound</string>
+    <string name="settings_motion_photo_sound_description">Play sound when you hold or tap play</string>
 </resources>

@@ -124,6 +124,8 @@ private val Entries = listOf(
     SettingEntry("swipe-up-details", R.string.settings_swipe_up_details, SettingsCategory.PhotosVideos, R.string.settings_kw_swipe_up_details),
     SettingEntry("maps", R.string.settings_maps, SettingsCategory.PhotosVideos, R.string.settings_kw_maps),
     SettingEntry("autoplay", R.string.settings_autoplay_videos, SettingsCategory.PhotosVideos, R.string.settings_kw_autoplay),
+    SettingEntry("motion-photo-autoplay", R.string.settings_autoplay_motion_photos, SettingsCategory.PhotosVideos, R.string.settings_autoplay_motion_photos_description),
+    SettingEntry("motion-photo-sound", R.string.settings_motion_photo_sound, SettingsCategory.PhotosVideos, R.string.settings_motion_photo_sound_description),
     SettingEntry("loop", R.string.settings_loop_videos, SettingsCategory.PhotosVideos, R.string.settings_kw_loop),
     SettingEntry("slide-time", R.string.settings_entry_slide_time, SettingsCategory.PhotosVideos, R.string.settings_kw_slide_time),
     SettingEntry("slide-transition", R.string.settings_entry_slide_transition, SettingsCategory.PhotosVideos, R.string.settings_kw_slide_transition),
@@ -600,6 +602,8 @@ private fun ColumnScope.LibraryPage(prefs: LumenPrefs, highlight: String?, exclu
 private fun ColumnScope.PhotosPage(prefs: LumenPrefs, highlight: String?) {
     var hdrMode by remember { mutableStateOf(prefs.hdrMode) }
     var autoplay by remember { mutableStateOf(prefs.videoAutoplay) }
+    var motionAutoplay by remember { mutableStateOf(prefs.motionPhotoAutoplay) }
+    var motionSound by remember { mutableStateOf(prefs.motionPhotoSound) }
     var loop by remember { mutableStateOf(prefs.videoLoop) }
     var maps by remember { mutableStateOf(prefs.showMaps) }
     val hdrSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE
@@ -669,6 +673,33 @@ private fun ColumnScope.PhotosPage(prefs: LumenPrefs, highlight: String?) {
                 },
                 icon = LumenIcons.Location,
                 iconColor = Green,
+            )
+        }
+    }
+    Group(stringResource(R.string.viewer_motion_photo)) {
+        Anchor("motion-photo-autoplay", highlight) {
+            ToggleRow(
+                title = stringResource(R.string.settings_autoplay_motion_photos),
+                subtitle = stringResource(R.string.settings_autoplay_motion_photos_description),
+                checked = motionAutoplay,
+                onCheckedChange = {
+                    motionAutoplay = it
+                    prefs.motionPhotoAutoplay = it
+                },
+                icon = LumenIcons.Play,
+                iconColor = Blue,
+            )
+        }
+        Divider()
+        Anchor("motion-photo-sound", highlight) {
+            ToggleRow(
+                title = stringResource(R.string.settings_motion_photo_sound),
+                subtitle = stringResource(R.string.settings_motion_photo_sound_description),
+                checked = motionSound,
+                onCheckedChange = {
+                    motionSound = it
+                    prefs.motionPhotoSound = it
+                },
             )
         }
     }

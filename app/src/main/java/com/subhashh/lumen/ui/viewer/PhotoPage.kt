@@ -2,6 +2,8 @@ package com.subhashh.lumen.ui.viewer
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.size
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.runtime.Composable
@@ -11,6 +13,8 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.layout.ContentScale
 import androidx.media3.common.Player
 import androidx.media3.ui.compose.ContentFrame
@@ -19,6 +23,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.runtime.getValue
@@ -35,9 +40,11 @@ import me.saket.telephoto.zoomable.ZoomSpec
 import me.saket.telephoto.zoomable.coil3.ZoomableAsyncImage
 import me.saket.telephoto.zoomable.rememberZoomableImageState
 import me.saket.telephoto.zoomable.rememberZoomableState
+import kotlinx.coroutines.delay
+import kotlin.math.roundToInt
 
 @Composable
-fun PhotoPage(
+internal fun PhotoPage(
     item: MediaItem,
     isCurrent: Boolean,
     onZoomedChange: (Boolean) -> Unit,
@@ -51,6 +58,9 @@ fun PhotoPage(
     onLongPress: ((fraction: Offset, at: Offset, bounds: Rect) -> Unit)? = null,
     /** The outline of the people in it, run over once as it settles ([OutlineSweep]). */
     outline: List<FloatArray>? = null,
+    motionSession: MotionPhotoSession? = null,
+    onMotionDown: () -> Long? = { null },
+    onMotionEnd: (Long, Boolean) -> Unit = { _, _ -> },
     motionPlayer: Player? = null,
     showMotionFrame: Boolean = false,
     modifier: Modifier = Modifier,
@@ -75,9 +85,19 @@ fun PhotoPage(
     val currentLiveText by rememberUpdatedState(liveText)
     val currentOnTap by rememberUpdatedState(onTap)
     val currentOnLongPress by rememberUpdatedState(onLongPress)
+    val currentMotion by rememberUpdatedState(motionSession)
+    val currentMotionDown by rememberUpdatedState(onMotionDown)
+    val currentMotionEnd by rememberUpdatedState(onMotionEnd)
+    LaunchedEffect(motionSession, state) {
+        val session = motionSession ?: return@LaunchedEffect
+        snapshotFlow { state.isImageDisplayedInFullQuality }.collect { session.fullPhoto = it }
+    }
+    val motionPointer = if (motionSession == null) Modifier else Modifier.watchMotionPress(
+        motionSession, { currentMotionDown() }, { id, cancelled -> currentMotionEnd(id, cancelled) },
+    )
     var viewport by remember { mutableStateOf(IntSize.Zero) }
     val doubleClick = remember { FillOnDoubleClick { viewport } }
-    Box(modifier.fillMaxSize().onSizeChanged { viewport = it }) {
+    Box(modifier.fillMaxSize().then(motionPointer).onSizeChanged { viewport = it }) {
     // Squares behind see-through parts (#27), fixed to the screen while the picture moves over
     // them. An opaque picture covers them completely.
     if (com.subhashh.lumen.data.Checkerboard.mayBeTransparent(item)) {
@@ -115,10 +135,20 @@ fun PhotoPage(
             val bounds = state.zoomableState.transformedContentBounds
             if (currentLiveText?.selectAt(bounds, p) == true) {
                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-            } else if (bounds.contains(p) && bounds.width > 0f && bounds.height > 0f) {
-                currentOnLongPress?.let { press ->
-                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                    press(Offset((p.x - bounds.left) / bounds.width, (p.y - bounds.top) / bounds.height), p, bounds)
+            } else {
+                // Full bounds, including portions cropped by the viewport. Both decoders use
+                // the photo's displayed EXIF orientation, so fractions map to the model mask.
+                val fraction = if (bounds.contains(p) && bounds.width > 0f && bounds.height > 0f) {
+                    Offset((p.x - bounds.left) / bounds.width, (p.y - bounds.top) / bounds.height)
+                } else null
+                val session = currentMotion
+                if (session != null) {
+                    if (session.hold(fraction, p, bounds)) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                } else if (fraction != null) {
+                    currentOnLongPress?.let { press ->
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        press(fraction, p, bounds)
+                    }
                 }
             }
         },
@@ -132,15 +162,46 @@ fun PhotoPage(
         OutlineSweep(outline, state.zoomableState.transformedContentBounds)
     }
     if (motionPlayer != null) {
-        ContentFrame(
-            player = motionPlayer,
-            surfaceType = SURFACE_TYPE_TEXTURE_VIEW,
-            contentScale = ContentScale.Fit,
-            modifier = Modifier.fillMaxSize().graphicsLayer { alpha = if (showMotionFrame) 1f else 0f },
-            // Keep the photo underneath visible while the texture acquires its first frame.
-            // Media3's default shutter is a separate composable, outside the surface's alpha.
-            shutter = {},
-        )
+        Box(Modifier.fillMaxSize().clipToBounds()) {
+            ContentFrame(
+                player = motionPlayer,
+                surfaceType = SURFACE_TYPE_TEXTURE_VIEW,
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.fillMaxSize().graphicsLayer {
+                    alpha = if (showMotionFrame) 1f else 0f
+                    val zoom = state.zoomableState.contentTransformation.scaleMetadata.userZoom
+                    val bounds = state.zoomableState.transformedContentBounds
+                    if (bounds.width > 0f && bounds.height > 0f && zoom.isFinite()) {
+                        scaleX = zoom
+                        scaleY = zoom
+                        translationX = bounds.center.x - viewport.width / 2f
+                        translationY = bounds.center.y - viewport.height / 2f
+                    }
+                },
+                // Keep the photo underneath visible while the texture acquires its first frame.
+                // Media3's default shutter is a separate composable, outside the surface's alpha.
+                shutter = {},
+            )
+        }
+    }
+    motionSession?.pending?.let { hold ->
+        var waiting by remember(hold) { mutableStateOf(false) }
+        LaunchedEffect(hold) {
+            delay(250)
+            waiting = true
+        }
+        if (waiting) {
+            com.subhashh.lumen.ui.components.Spinner(
+                color = Color.White,
+                strokeWidth = 2.dp,
+                modifier = Modifier.offset {
+                    IntOffset(
+                        (hold.at.x - 12.dp.toPx()).roundToInt(),
+                        (hold.at.y - 32.dp.toPx()).roundToInt(),
+                    )
+                }.size(24.dp),
+            )
+        }
     }
     }
 }

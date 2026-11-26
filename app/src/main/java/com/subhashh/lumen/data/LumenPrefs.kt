@@ -120,6 +120,14 @@ class LumenPrefs(context: Context) {
         get() = prefs.getBoolean(KeyAutoplay, true)
         set(value) = prefs.edit { putBoolean(KeyAutoplay, value) }
 
+    var motionPhotoAutoplay: Boolean
+        get() = prefs.getBoolean(KeyMotionPhotoAutoplay, true)
+        set(value) = prefs.edit { putBoolean(KeyMotionPhotoAutoplay, value) }
+
+    var motionPhotoSound: Boolean
+        get() = prefs.getBoolean(KeyMotionPhotoSound, true)
+        set(value) = prefs.edit { putBoolean(KeyMotionPhotoSound, value) }
+
     /** Videos start over when they end, instead of stopping. */
     var videoLoop: Boolean
         get() = prefs.getBoolean(KeyLoop, true)
@@ -454,6 +462,8 @@ class LumenPrefs(context: Context) {
         const val KeySlideShuffle = "slideshow_shuffle"
         const val KeySlideRepeat = "slideshow_repeat"
         const val KeyAutoplay = "video_autoplay"
+        const val KeyMotionPhotoAutoplay = "motion_photo_autoplay"
+        const val KeyMotionPhotoSound = "motion_photo_sound"
         const val KeyLoop = "video_loop"
         const val KeyMuted = "video_muted"
         const val KeySort = "library_sort"
