@@ -469,10 +469,8 @@ fun ViewerScreen(
         val item = current ?: return@LaunchedEffect
         if (hold == null || !motionAllowed) return@LaunchedEffect
         val fraction = hold.fraction
-        val subject = if (fraction == null || !com.subhashh.lumen.ai.Cutout.available(context)) {
-            false
-        } else {
-            val probe = async { com.subhashh.lumen.ai.Cutout.hitsSubject(context, item.toRef(), fraction.x, fraction.y) }
+        val subject = hold.hitsMotionSubject({ com.subhashh.lumen.ai.Cutout.available(context) }) { point ->
+            val probe = async { com.subhashh.lumen.ai.Cutout.hitsSubject(context, item.toRef(), point.x, point.y) }
             try {
                 withTimeoutOrNull(MotionHitBudgetMs) { probe.await() } ?: false
             } finally {

@@ -2,6 +2,7 @@ package com.subhashh.lumen.ui.viewer
 
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -10,6 +11,20 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class MotionPhotoSessionTest {
+    @Test fun missingCutoutModelPlaysMotionWithoutInference() = runBlocking {
+        val session = MotionPhotoSession()
+        val finger = session.down()
+        session.hold(Offset(0.5f, 0.5f), Offset.Zero, Rect.Zero)
+        val hold = checkNotNull(session.pending)
+
+        val subject = hold.hitsMotionSubject({ false }) { error("No model is installed") }
+
+        assertTrue(session.resolve(hold, subject))
+        assertEquals(MotionPlayMode.Held, session.playback?.mode)
+        session.release(finger)
+        assertNull(session.playback)
+    }
+
     @Test fun autoplayOnlyRunsOncePerVisit() {
         val session = MotionPhotoSession()
         session.play(MotionPlayMode.Automatic)

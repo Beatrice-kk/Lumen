@@ -18,6 +18,15 @@ internal enum class MotionPlayMode { Automatic, Held, Button }
 internal data class MotionPlayback(val mode: MotionPlayMode, val mediaId: String)
 internal data class MotionHold(val finger: Long, val fraction: Offset?, val at: Offset, val bounds: Rect)
 
+/** Missing weights and touches outside the image go straight to held playback. */
+internal suspend fun MotionHold.hitsMotionSubject(
+    available: () -> Boolean,
+    hit: suspend (Offset) -> Boolean,
+): Boolean {
+    val point = fraction ?: return false
+    return available() && hit(point)
+}
+
 /** One visit to a photo. UI and player callbacks use the same press and playback identities. */
 @Stable
 internal class MotionPhotoSession {
