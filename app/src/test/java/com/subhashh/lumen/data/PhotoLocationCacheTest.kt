@@ -1,0 +1,75 @@
+package com.subhashh.lumen.data
+
+import android.content.Context
+import android.net.Uri
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+
+@RunWith(RobolectricTestRunner::class)
+class PhotoLocationCacheTest {
+    private val context: Context = RuntimeEnvironment.getApplication()
+    private val first = item(1)
+    private val second = item(2)
+    private val hidden = item(3).copy(uri = Uri.parse("file:///storage/hidden/3.jpg"))
+
+    @Test fun locationsAreCollectedOnlyByAnExplicitScanAndRememberAbsence() = runBlocking {
+        val reads = mutableListOf<Long>()
+        PhotoLocationCache(context, { true }, { "volume" }) {
+            reads += it.id
+            if (it == first) MediaLocation.fromCoordinates(0.0, 0.0)
+            else MediaLocation.missing(LocationStatus.Absent)
+        }.use { cache ->
+            val visible = listOf(first, second, hidden)
+            assertEquals(PhotoLocationSnapshot(emptyList(), 2), cache.cached(visible))
+            assertTrue(reads.isEmpty())
+            val scanned = cache.scan(visible) { _, _ -> }
+            assertEquals(PhotoLocationSnapshot(listOf(LocatedMedia(first, GeoPoint(0.0, 0.0))), 0), scanned)
+            assertEquals(scanned, cache.cached(visible))
+            assertEquals(scanned, cache.scan(visible) { _, _ -> })
+            assertEquals(listOf(1L, 2L), reads)
+        }
+    }
+
+    @Test fun cacheNeverShowsRowsOutsideTheCurrentLibraryOrWithoutPermission() = runBlocking {
+        var allowed = true
+        PhotoLocationCache(context, { allowed }, { "volume" }) { item ->
+            MediaLocation.fromCoordinates(item.id.toDouble(), 120.0)
+        }.use { cache ->
+            cache.scan(listOf(first, second)) { _, _ -> }
+            // Deleted, moved to Hidden, excluded and outside a partial grant all disappear from the library list.
+            assertEquals(listOf(second), cache.cached(listOf(second)).located.map { it.item })
+            allowed = false
+            assertTrue(cache.cached(listOf(first, second)).located.isEmpty())
+            assertTrue(cache.scan(listOf(first)) { _, _ -> }.located.isEmpty())
+        }
+    }
+
+    @Test fun fileChangesAndProviderResetsInvalidateLocationsAndFailuresCanBeRetried() = runBlocking {
+        var volume = "before-reset"
+        var deniedRead = false
+        PhotoLocationCache(context, { true }, { volume }) { item ->
+            if (deniedRead) MediaLocation.missing(LocationStatus.OriginalUnavailable)
+            else MediaLocation.fromCoordinates(item.modified.toDouble(), 120.0)
+        }.use { cache ->
+            cache.scan(listOf(first)) { _, _ -> }
+            val edited = first.copy(modified = 2L)
+            assertEquals(PhotoLocationSnapshot(emptyList(), 1), cache.cached(listOf(edited)))
+            deniedRead = true
+            assertEquals(PhotoLocationSnapshot(emptyList(), 1), cache.scan(listOf(edited)) { _, _ -> })
+            deniedRead = false
+            assertEquals(GeoPoint(2.0, 120.0), cache.scan(listOf(edited)) { _, _ -> }.located.single().point)
+            volume = "after-reset"
+            assertEquals(PhotoLocationSnapshot(emptyList(), 1), cache.cached(listOf(edited)))
+        }
+    }
+
+    private fun item(id: Long) = MediaItem(
+        id, Uri.parse("content://media/external/images/media/$id"), "image/jpeg", false,
+        1, 0, false, "DCIM/Test/", 1, "Test", 1, 1, 1, "$id.jpg", 7L,
+    )
+}

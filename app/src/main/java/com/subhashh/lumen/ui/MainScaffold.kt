@@ -54,6 +54,7 @@ import com.subhashh.lumen.data.CollectionKeys
 import com.subhashh.lumen.data.LibraryFilter
 import com.subhashh.lumen.data.LibrarySort
 import com.subhashh.lumen.data.MediaCollections
+import com.subhashh.lumen.data.MediaCollection
 import com.subhashh.lumen.data.MediaItem
 import com.subhashh.lumen.ui.collections.heroSubtitle
 import com.subhashh.lumen.ui.components.GlassMenu
@@ -190,10 +191,14 @@ private fun MainState.Scaffold(
     val yearsList = rememberLazyListState()
     SideEffect { transition.fitCells = gridStyle == com.subhashh.lumen.ui.library.GridStyle.AspectRatio }
 
-    val utilities = remember(library, trash, pick) {
+    val utilities = remember(library, trash, pick, material) {
         MediaCollections.utilities(context, library.orEmpty(), trash).filter {
             // Nothing to pick from the trash, and Hidden stays locked away.
             pick == null || (it.key != CollectionKeys.RecentlyDeleted && it.key != CollectionKeys.Hidden)
+        }.let { existing ->
+            if (pick == null && !material) {
+                existing + MediaCollection(CollectionKeys.Places, context.getString(R.string.collections_places), null, 0)
+            } else existing
         }
     }
     val updateAlbums = { change: (AlbumSettings) -> AlbumSettings ->
@@ -279,6 +284,9 @@ private fun MainState.Scaffold(
     val itemsOf = { key: String ->
         when (key) {
             CollectionKeys.Library -> libraryItems
+            CollectionKeys.PlacePhotos -> if (com.subhashh.lumen.data.hasMediaLocationPermission(context)) {
+                sort.apply(library.orEmpty().filter { placeMembers[it.uri] == it.modified }, sortDescending)
+            } else emptyList()
             CollectionKeys.Search -> searchSections?.firstOrNull { it.id == searchSection }?.ordered()?.items.orEmpty()
             CollectionKeys.Hidden -> if (hiddenUnlocked) hidden.orEmpty() else emptyList()
             else -> personOf(key)?.let { person ->
@@ -308,7 +316,7 @@ private fun MainState.Scaffold(
     val gridSectionMode = if (sort == LibrarySort.Date) sectionMode else SectionMode.None
     val librarySections = remember(libraryItems, gridSectionMode) { GridSections.of(context, libraryItems, gridSectionMode) }
     /** The open album's photos and their headers, shared by its grid and the viewer's close flight. */
-    val openItems = remember(documentItems, openCollection, library, trash, hidden, hiddenUnlocked, sort, sortDescending, allPeople, personFilter, personSort, personSortDescending) {
+    val openItems = remember(documentItems, openCollection, library, trash, hidden, hiddenUnlocked, sort, sortDescending, allPeople, personFilter, personSort, personSortDescending, placeMembers) {
         openCollection?.takeIf { it != CollectionKeys.Hidden }?.let(itemsOf)
     }
     val collectionSections = remember(openItems, gridSectionMode, openCollection) {
@@ -326,6 +334,10 @@ private fun MainState.Scaffold(
     val heroRect = { androidx.compose.ui.geometry.Rect(0f, 0f, screenSize.width.toFloat(), screenSize.height * HeroShare) }
     /** Opens [key], growing its cover out of its card when it has one on screen. */
     val openCollectionFromCard: (key: String) -> Unit = open@{ key ->
+        if (key == CollectionKeys.Places) {
+            placeCamera = null
+            placeMembers = emptyMap()
+        }
         if (coverTransition.flying || coverOpening) return@open
         val cover = heroWithLabel(key) ?: run {
             openCollection = key
@@ -442,9 +454,16 @@ private fun MainState.Scaffold(
     /** Where Back leads from an open collection: a folder inside Hidden steps back to Hidden's list, not out of it. */
     val collectionParent = { key: String? ->
         when {
+            key == CollectionKeys.PlacePhotos -> CollectionKeys.Places
             CollectionKeys.hiddenFolderId(key.orEmpty()) != null -> CollectionKeys.Hidden
             CollectionKeys.personId(key) != null && personFromPeople -> CollectionKeys.People
             else -> null
+        }
+    }
+    LaunchedEffect(openCollection, placeMembers) {
+        if (openCollection == CollectionKeys.PlacePhotos && placeMembers.isEmpty()) {
+            if (viewerSource == CollectionKeys.PlacePhotos) viewerSource = null
+            openCollection = CollectionKeys.Places
         }
     }
     val merging = openCollection == CollectionKeys.People && mergeFrom != null
@@ -488,7 +507,7 @@ private fun MainState.Scaffold(
         tab == LumenTab.Library && zoomLevel == ZoomLevel.All -> CollectionKeys.Library
         tab == LumenTab.Library -> null
         // Hidden's top level is a list of folders, not photos.
-        openCollection == CollectionKeys.Hidden -> null
+        openCollection == CollectionKeys.Hidden || openCollection == CollectionKeys.Places -> null
         else -> openCollection
     }
     val selectableItems = selectableKey?.let(itemsOf).orEmpty()

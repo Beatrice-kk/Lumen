@@ -11,6 +11,8 @@ object CollectionKeys {
     const val Favorites = "favorites"
     const val Videos = "videos"
     const val Screenshots = "screenshots"
+    const val Places = "places"
+    const val PlacePhotos = "place-photos"
     const val RecentlyDeleted = "trash"
     /** Hidden files come from a storage scan, not MediaStore; the caller supplies them. */
     const val Hidden = "hidden"

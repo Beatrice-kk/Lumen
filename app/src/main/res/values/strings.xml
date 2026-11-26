@@ -964,7 +964,7 @@
     <string name="licenses_used_kotlin">The language and its async library</string>
     <string name="licenses_used_icons">Icons</string>
     <string name="licenses_used_geonames">Offline place names for photo locations</string>
-    <string name="licenses_used_natural_earth">Province boundaries for offline Chinese place names</string>
+    <string name="licenses_used_natural_earth">Offline province boundaries and low-detail world basemap</string>
     <string name="licenses_used_geoboundaries">County boundaries for offline Chinese place names</string>
     <string name="licenses_used_siglip">Smart Search, Accurate: the model that understands what\'s in photos</string>
     <string name="licenses_used_openclip">Smart Search, Fast</string>
@@ -1154,6 +1154,20 @@
     <string name="viewer_add_to">Add to</string>
     <string name="collections_view_all">View all</string>
     <string name="collections_places">Places</string>
+    <string name="places_open_map">Browse photos by location</string>
+    <string name="places_photos_here">Photos here</string>
+    <string name="places_scan">Scan photo locations</string>
+    <string name="places_scan_description">Read GPS from photos and videos visible in your library. Location results are cached on this device.</string>
+    <string name="places_location_needed">Allow access to media locations to see your photos on the map.</string>
+    <string name="places_loading">Loading saved locations…</string>
+    <string name="places_scan_progress">Reading locations · %1$d / %2$d</string>
+    <string name="places_scan_failed">Couldn’t read library locations. Try scanning again.</string>
+    <string name="places_empty">No photos or videos with GPS coordinates</string>
+    <string name="places_local_map">Offline map · Natural Earth</string>
+    <plurals name="places_photo_count">
+        <item quantity="one">%d item with a location</item>
+        <item quantity="other">%d items with locations</item>
+    </plurals>
     <string name="collections_places_soon">Places are on the way</string>
     <string name="collections_places_soon_detail">Your photos by where they were taken, and a map of them all, in a later version.</string>
     <string name="collections_documents">Documents</string>

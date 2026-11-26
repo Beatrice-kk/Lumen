@@ -98,9 +98,10 @@ fun MaterialCollectionsScreen(
     onSelectionChange: (Set<String>?) -> Unit,
     coverTransition: CoverTransition,
     modifier: Modifier = Modifier,
+    showPlaces: Boolean = true,
 ) {
     // Everything above the albums, as grid cells in order: what the album gestures skip over.
-    val heads = (if (people.isEmpty()) 0 else 2) + 2 + (if (documents.isEmpty()) 0 else 2) + 2 + 1
+    val heads = (if (people.isEmpty()) 0 else 2) + (if (showPlaces) 1 else 0) + (if (documents.isEmpty()) 0 else 2) + 2 + 1
     val gestures = rememberAlbumGridGestures(
         gridState = gridState,
         keys = { List<String?>(heads) { null } + folders.map { it.key } },
@@ -151,8 +152,7 @@ fun MaterialCollectionsScreen(
                 }
             }
         }
-        wide { RowHeader(stringResource(R.string.collections_places)) }
-        wide { PlacesSoon(dim) }
+        if (showPlaces) wide { PlacesCard(dim) { open(CollectionKeys.Places) } }
         if (documents.isNotEmpty()) {
             wide { RowHeader(stringResource(R.string.collections_documents)) }
             wide {
@@ -319,12 +319,12 @@ private fun CoverCard(
     }
 }
 
-/** Places isn't built yet: one card saying so, where the map and the places will go. */
 @Composable
-private fun PlacesSoon(modifier: Modifier) {
+private fun PlacesCard(modifier: Modifier, onOpen: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
     Row(
-        modifier.fillMaxWidth().clip(CardShape).background(scheme.surfaceContainer).padding(20.dp),
+        modifier.fillMaxWidth().clip(CardShape).background(scheme.surfaceContainer)
+            .pressable(onOpen, pressedScale = 0.97f, shape = CardShape).padding(20.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.size(56.dp).clip(CircleShape).background(scheme.tertiaryContainer), contentAlignment = Alignment.Center) {
@@ -332,8 +332,8 @@ private fun PlacesSoon(modifier: Modifier) {
         }
         Spacer(Modifier.width(16.dp))
         Column {
-            Text(stringResource(R.string.collections_places_soon), fontSize = 16.sp, fontWeight = FontWeight.Medium, color = scheme.onSurface)
-            Text(stringResource(R.string.collections_places_soon_detail), fontSize = 14.sp, lineHeight = 20.sp, color = scheme.onSurfaceVariant)
+            Text(stringResource(R.string.collections_places), fontSize = 16.sp, fontWeight = FontWeight.Medium, color = scheme.onSurface)
+            Text(stringResource(R.string.places_open_map), fontSize = 14.sp, lineHeight = 20.sp, color = scheme.onSurfaceVariant)
         }
     }
 }

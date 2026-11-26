@@ -146,7 +146,6 @@ object PhotoMaps {
     @Composable
     private fun InteractiveMap(p: GeoPoint, dark: Boolean, pin: Color, onRetry: () -> Unit) {
         val context = LocalContext.current
-        val lifecycle = LocalLifecycleOwner.current.lifecycle
         var load by remember { mutableStateOf(MapLoad.Loading) }
         val map = remember {
             ready(context)
@@ -180,29 +179,11 @@ object PhotoMaps {
                 }
             }
         }
-        DisposableEffect(lifecycle, map) {
-            val observer = LifecycleEventObserver { _, event ->
-                when (event) {
-                    Lifecycle.Event.ON_START -> map.onStart()
-                    Lifecycle.Event.ON_RESUME -> map.onResume()
-                    Lifecycle.Event.ON_PAUSE -> map.onPause()
-                    Lifecycle.Event.ON_STOP -> map.onStop()
-                    else -> Unit
-                }
-            }
-            lifecycle.addObserver(observer)
-            onDispose {
-                lifecycle.removeObserver(observer)
-                map.onPause()
-                map.onStop()
-                map.onDestroy()
-            }
-        }
         LaunchedEffect(map) {
             delay(12_000)
             if (load == MapLoad.Loading) load = MapLoad.Failed
         }
-        AndroidView(factory = { map }, modifier = Modifier.fillMaxSize())
+        MapViewHost(map, Modifier.fillMaxSize())
         if (load != MapLoad.Ready) {
             Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface), contentAlignment = Alignment.Center) {
                 if (load == MapLoad.Failed) {
@@ -213,6 +194,30 @@ object PhotoMaps {
             }
         }
     }
+}
+
+@Composable
+internal fun MapViewHost(map: MapView, modifier: Modifier = Modifier) {
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(lifecycle, map) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_START -> map.onStart()
+                Lifecycle.Event.ON_RESUME -> map.onResume()
+                Lifecycle.Event.ON_PAUSE -> map.onPause()
+                Lifecycle.Event.ON_STOP -> map.onStop()
+                else -> Unit
+            }
+        }
+        lifecycle.addObserver(observer)
+        onDispose {
+            lifecycle.removeObserver(observer)
+            map.onPause()
+            map.onStop()
+            map.onDestroy()
+        }
+    }
+    AndroidView(factory = { map }, modifier = modifier)
 }
 
 /**

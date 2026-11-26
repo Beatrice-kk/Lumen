@@ -301,6 +301,7 @@ private fun UtilityGroup(
                 )
                 Text(
                     when {
+                        collection.key == CollectionKeys.Places -> ""
                         collection.count != MediaCollections.LockedCount -> collection.count.toString()
                         hiddenLockSet -> stringResource(R.string.main_hidden_locked)
                         else -> stringResource(R.string.main_hidden_set_up)
@@ -368,6 +369,7 @@ private fun utilityColor(key: String): Color = when (key) {
     CollectionKeys.Screenshots -> Color(0xFF30B0C7)
     CollectionKeys.RecentlyDeleted -> Color(0xFF8E8E93)
     CollectionKeys.Hidden -> Color(0xFF5E5CE6)
+    CollectionKeys.Places -> Color(0xFF28A269)
     else -> Color(0xFF8E8E93)
 }
 
@@ -377,6 +379,7 @@ internal fun utilityIcon(key: String): ImageVector = when (key) {
     CollectionKeys.Screenshots -> LumenIcons.Screenshot
     CollectionKeys.RecentlyDeleted -> LumenIcons.Delete
     CollectionKeys.Hidden -> LumenIcons.Lock
+    CollectionKeys.Places -> LumenIcons.Location
     else -> LumenIcons.Folder
 }
 

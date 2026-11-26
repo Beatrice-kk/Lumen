@@ -46,3 +46,10 @@ polygons. Each part encodes a ring count and one ring of quantized longitude/lat
 the exterior, then any holes. Quantization uses 100,000 units per degree. Per-axis deltas start
 at zero for each ring, use ZigZag encoding, and are stored as base-128 integers. Coordinates are
 WGS-84. The app indexes polygons in one-degree cells on first use.
+
+## Offline map outline
+
+Places uses Natural Earth's public-domain [1:110m land](https://naturalearth.s3.amazonaws.com/110m_physical/ne_110m_land.zip)
+when online maps are off or the provider fails. Version 4.1.0, SHA-256
+`1926c621afd6ac67c3f36639bb1236134a48d82226dc675d3e3df53d02d2a3de`.
+Generate the GeoJSON with `python build_land.py NE-land.zip ../../app/src/main/assets/places-world.geojson`.

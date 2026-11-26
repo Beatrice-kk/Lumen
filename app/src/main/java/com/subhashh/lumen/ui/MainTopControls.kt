@@ -430,6 +430,7 @@ internal fun BoxScope.MainTopControls(
                             mergeFrom = null
                         }
                         CollectionKeys.hiddenFolderId(openCollection.orEmpty()) != null -> openCollection = CollectionKeys.Hidden
+                        openCollection == CollectionKeys.PlacePhotos -> closeCollection(CollectionKeys.Places)
                         CollectionKeys.personId(openCollection) != null && personFromPeople -> closeCollection(CollectionKeys.People)
                         else -> closeCollection(null)
                     }

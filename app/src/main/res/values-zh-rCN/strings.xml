@@ -735,7 +735,7 @@
     <string name="licenses_used_kotlin">编程语言及其异步库</string>
     <string name="licenses_used_icons">图标</string>
     <string name="licenses_used_geonames">为照片拍摄位置提供离线地名</string>
-    <string name="licenses_used_natural_earth">离线中文地名使用的省级边界</string>
+    <string name="licenses_used_natural_earth">省级离线边界和简略世界底图</string>
     <string name="licenses_used_geoboundaries">离线中文地名使用的区县边界</string>
     <string name="licenses_used_siglip">智能搜索（精准）：理解照片内容的模型</string>
     <string name="licenses_used_openclip">智能搜索（快速）</string>
@@ -818,6 +818,20 @@
         <item quantity="other">%d 个声道</item>
     </plurals>
     <string name="viewer_location">位置</string>
+    <string name="collections_places">地点</string>
+    <string name="places_open_map">按拍摄地点浏览照片</string>
+    <string name="places_photos_here">此处拍摄</string>
+    <string name="places_scan">扫描拍摄位置</string>
+    <string name="places_scan_description">读取图库中可见照片和视频的 GPS，位置结果缓存在本机。</string>
+    <string name="places_location_needed">允许读取媒体位置信息，才能在地图上查看拍摄位置。</string>
+    <string name="places_loading">正在读取已保存的位置…</string>
+    <string name="places_scan_progress">正在读取位置 · %1$d / %2$d</string>
+    <string name="places_scan_failed">无法读取图库位置，请重试扫描。</string>
+    <string name="places_empty">暂无带 GPS 坐标的照片或视频</string>
+    <string name="places_local_map">离线地图 · Natural Earth</string>
+    <plurals name="places_photo_count">
+        <item quantity="other">%d 个媒体文件包含位置</item>
+    </plurals>
     <string name="viewer_location_absent">文件中没有 GPS 坐标</string>
     <string name="viewer_location_original_unavailable">无法打开原始文件读取 GPS</string>
     <string name="viewer_location_read_failed">无法读取位置元数据</string>

@@ -406,6 +406,21 @@ internal fun BoxScope.MainPages(
                     contentPadding = PaddingValues(top = statusTop + 72.dp, bottom = navBottom + 96.dp),
                     onOpen = { openCollection = it },
                 )
+                nav.openCollection == CollectionKeys.Places -> com.subhashh.lumen.ui.map.PhotoPlacesScreen(
+                    library = library,
+                    cache = photoLocationCache,
+                    active = openCollection == CollectionKeys.Places && tab == LumenTab.Collections &&
+                        settingsPage == null && !searching,
+                    onlineMaps = prefs.showMaps,
+                    initialCamera = placeCamera,
+                    onCamera = { placeCamera = it },
+                    onOpen = { cluster ->
+                        placeMembers = cluster.members.associate { it.item.uri to it.item.modified }
+                        openCollection = CollectionKeys.PlacePhotos
+                    },
+                    top = statusTop + 56.dp,
+                    bottom = navBottom + 82.dp,
+                )
                 else -> {
                     // Collections and People keep one place here, under an album or person
                     // opened from them (see coverUnderlay): never rebuilt as its cover flies.
@@ -431,6 +446,7 @@ internal fun BoxScope.MainPages(
                         val items = if (isOpen) openItems ?: itemsOf(key) else itemsOf(key)
                         LibraryScreen(
                             title = pickTitle(pick, picked.size) ?: selection?.takeIf { !material }?.let { selectionTitle(selectedItems) }
+                                ?: stringResource(R.string.places_photos_here).takeIf { key == CollectionKeys.PlacePhotos }
                                 ?: personOf(key)?.let { it.name ?: stringResource(R.string.main_add_name) }
                                 ?: CollectionKeys.documentQuery(key)?.let { query ->
                                     com.subhashh.lumen.ui.collections.DocumentKinds.firstOrNull { it.second == query }?.let { stringResource(it.first) }

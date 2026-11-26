@@ -9,3 +9,6 @@ Open Database License 1.0 (https://www.openstreetmap.org/copyright).
 GeoNames China extract, CC BY 4.0, for administrative labels.
 Geometries and matching labels were transformed into a compressed local index.
 This derivative database is distributed under https://opendatacommons.org/licenses/odbl/1-0/.
+
+Offline map, places-world.geojson: Natural Earth 1:110m land, version 4.1.0,
+public domain (https://www.naturalearthdata.com/about/terms-of-use/).

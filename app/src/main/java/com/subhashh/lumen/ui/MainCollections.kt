@@ -146,6 +146,7 @@ internal fun MainState.collectionPages(
             selection = albumSelection,
             onSelectionChange = { if (pick == null) albumSelection = it },
             utilities = utilities,
+            showPlaces = pick == null,
             hiddenLockSet = lockSet,
             folders = folders,
             people = people,

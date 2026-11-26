@@ -3,6 +3,7 @@ package com.subhashh.lumen.data
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
+import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.provider.MediaStore
 import androidx.compose.runtime.Immutable
@@ -38,6 +39,24 @@ internal fun hasMediaLocationPermission(context: Context): Boolean =
 
 internal fun <T : Any> readMetadataSource(context: Context, uri: Uri, read: (Uri) -> T): MetadataSource<T> =
     readMetadataSource(uri, ExternalMedia.isMediaStore(uri), hasMediaLocationPermission(context), MediaStore::setRequireOriginal, read)
+
+internal fun readLocationOnly(context: Context, item: MediaItem): MediaLocation {
+    if (!hasMediaLocationPermission(context)) return MediaLocation.missing(LocationStatus.PermissionRequired)
+    val result = tryMetadataRead {
+        val original = MediaStore.setRequireOriginal(item.uri)
+        if (item.isVideo) {
+            MediaMetadataRetriever().use { retriever ->
+                retriever.setDataSource(context, original)
+                parseVideoLocation(retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_LOCATION))
+            }
+        } else {
+            openExif(context, original).readLocation()
+        }
+    }
+    return result.value ?: MediaLocation.missing(
+        if (result.locationFailure == LocationStatus.Invalid) LocationStatus.Invalid else LocationStatus.OriginalUnavailable,
+    )
+}
 
 internal fun <T : Any> readMetadataSource(
     uri: Uri,

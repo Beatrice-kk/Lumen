@@ -80,6 +80,9 @@ internal class MainState(
     var focusSearch by mutableStateOf(false)
     /** Collection open inside the Collections tab, if any. */
     var openCollection by openCollectionState
+    val photoLocationCache by lazy { com.subhashh.lumen.data.PhotoLocationCache(appContext) }
+    var placeCamera by mutableStateOf<org.maplibre.android.camera.CameraPosition?>(null)
+    var placeMembers by mutableStateOf<Map<android.net.Uri, Long>>(emptyMap())
     /** Settings pages pushed on the Collections tab: "settings", then "licenses". */
     var settingsPage by settingsPageState
     /** A setting found with Settings' search, to bring into view on its page. */
