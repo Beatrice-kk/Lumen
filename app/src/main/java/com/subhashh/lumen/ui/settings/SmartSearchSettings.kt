@@ -2,6 +2,8 @@ package com.subhashh.lumen.ui.settings
 
 import android.Manifest
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -38,6 +40,7 @@ import com.subhashh.lumen.R
 import com.subhashh.lumen.data.LumenPrefs
 import com.subhashh.lumen.data.VideoDetail
 import com.subhashh.lumen.ai.DownloadNotification.megabytes
+import com.subhashh.lumen.ai.DownloadException
 import com.subhashh.lumen.ai.DownloadState
 import com.subhashh.lumen.ai.HfTokenStore
 import com.subhashh.lumen.ai.ModelCatalog
@@ -67,13 +70,14 @@ internal fun SmartSearchGroup(
 ) {
     val context = LocalContext.current
     val state by ModelDownloads.state.collectAsState()
+    val fileChanges by ModelDownloads.changes.collectAsState()
     var chosenId by remember { mutableStateOf(prefs.searchModel) }
     val chosen = ModelCatalog.byId(chosenId)
     /** Bumped after every download, cancel and remove: re-read what's on the phone. */
     var changed by remember { mutableIntStateOf(0) }
-    val installed = remember(refresh, state, changed, chosenId) { ModelDownloads.installed(context) }
-    val readerReady = remember(refresh, state, changed) { OcrModel.installed(context) }
-    val facesReady = remember(refresh, state, changed) { FaceModel.installed(context) }
+    val installed = remember(refresh, state, changed, fileChanges, chosenId) { ModelDownloads.installed(context) }
+    val readerReady = remember(refresh, state, changed, fileChanges) { OcrModel.installed(context) }
+    val facesReady = remember(refresh, state, changed, fileChanges) { FaceModel.installed(context) }
     var tokenRemoved by remember { mutableIntStateOf(0) }
     val hasToken = remember(refresh, tokenRemoved) { HfTokenStore(context).token != null }
     var wifiOnly by remember { mutableStateOf(prefs.modelWifiOnly) }
@@ -132,7 +136,9 @@ internal fun SmartSearchGroup(
      */
     @Composable
     fun PackRow(pack: ModelPack, title: String, removeTitle: String, removeMessage: String, iconColor: Color, icon: ImageVector = LumenIcons.Folder, sizeShown: Boolean = false) {
-        val (status, action) = remember(state, refresh, changed, chosenId) { packStatus(context, pack, state, wifiOnly, sizeShown) }
+        val (status, action) = remember(state, refresh, changed, fileChanges, chosenId, wifiOnly) {
+            packStatus(context, pack, state, wifiOnly, sizeShown)
+        }
         ActionRow(
             title = title,
             subtitle = status,
@@ -541,12 +547,14 @@ internal fun SmartSearchGroup(
                 onCheckedChange = {
                     wifiOnly = it
                     prefs.modelWifiOnly = it
+                    ModelDownloads.reconfigure(context, it)
                 },
                 icon = LumenIcons.Settings,
                 iconColor = Blue,
             )
         }
         Divider()
+        ModelTransferOptions(wifiOnly)
         Anchor("hf-token", highlight) {
             SettingsRow(
                 title = stringResource(R.string.smart_hf_token),
@@ -646,16 +654,34 @@ private fun packStatus(context: Context, pack: ModelPack, state: DownloadState, 
     val size = ModelDownloads.bytes(context, pack)
     val queued = pack in ModelDownloads.queue(context)
     if (state is DownloadState.Running && state.pack == pack) {
-        return context.getString(R.string.smart_status_downloading, megabytes(state.done), megabytes(state.total)) to PackAction.Cancel
+        val bytes = context.getString(R.string.smart_status_downloading, megabytes(state.done), megabytes(state.total))
+        val speed = android.text.format.Formatter.formatShortFileSize(context, state.bytesPerSecond)
+        return context.getString(R.string.smart_model_speed, bytes, speed) to PackAction.Cancel
     }
     if (queued && state is DownloadState.Running) {
         return context.getString(R.string.smart_status_queued, context.getString(packLabel(state.pack))) to PackAction.Cancel
     }
     if (queued && state == DownloadState.Waiting) {
-        return context.getString(if (wifiOnly) R.string.smart_status_waiting_wifi else R.string.smart_status_waiting_connection) to PackAction.Cancel
+        val connectivity = context.getSystemService(ConnectivityManager::class.java)
+        val capabilities = connectivity.getNetworkCapabilities(connectivity.activeNetwork)
+        val status = when {
+            wifiOnly && capabilities?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) != true -> R.string.smart_status_waiting_wifi
+            capabilities?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) != true -> R.string.smart_status_waiting_connection
+            else -> R.string.smart_model_scheduled
+        }
+        return context.getString(status) to PackAction.Cancel
     }
     if (state is DownloadState.Failed && state.pack == pack) {
-        return context.getString(R.string.smart_status_failed, state.message) to PackAction.Retry
+        val reason = transferFailure(context, state)
+        val message = if (state.retryScheduled) R.string.smart_model_failed_retry else R.string.smart_status_failed
+        return context.getString(message, reason) to PackAction.Retry
+    }
+    if (state is DownloadState.NetworkUnavailable && state.pack == pack) {
+        val message = if (wifiOnly) R.string.smart_status_waiting_wifi else R.string.smart_status_waiting_connection
+        return context.getString(message) to PackAction.Retry
+    }
+    if (state is DownloadState.DirectPaused && state.pack == pack) {
+        return context.getString(R.string.smart_model_direct_paused) to PackAction.Retry
     }
     val remaining = ModelDownloads.remainingBytes(context, pack)
     val installed = ModelDownloads.installed(context)
@@ -669,15 +695,35 @@ private fun packStatus(context: Context, pack: ModelPack, state: DownloadState, 
                 modelLabel(context, ModelDownloads.model(context).label),
                 megabytes(size),
             ) to PackAction.Download
+        ModelDownloads.usable(context, pack) -> context.getString(R.string.smart_model_ready_update) to PackAction.Update
         // A newer version changed some files, or a download stopped part way: fetch the rest.
         remaining < size -> context.getString(R.string.smart_status_update, megabytes(remaining)) to PackAction.Update
         else -> (if (sizeShown) megabytes(size) else null) to PackAction.Download
     }
 }
 
+private fun transferFailure(context: Context, state: DownloadState.Failed): String {
+    val reason = when (state.kind) {
+        DownloadException.Kind.Dns -> context.getString(R.string.smart_model_failure_dns)
+        DownloadException.Kind.Connect -> context.getString(R.string.smart_model_failure_connect)
+        DownloadException.Kind.Headers -> context.getString(R.string.smart_model_failure_headers)
+        DownloadException.Kind.Tls -> context.getString(R.string.smart_model_failure_tls)
+        DownloadException.Kind.Read -> context.getString(R.string.smart_model_failure_read)
+        DownloadException.Kind.Http -> context.getString(R.string.smart_model_failure_http, state.httpStatus ?: 0)
+        DownloadException.Kind.Redirect -> context.getString(R.string.smart_model_failure_redirect)
+        DownloadException.Kind.Range -> context.getString(R.string.smart_model_failure_range)
+        DownloadException.Kind.Length -> context.getString(R.string.smart_model_invalid_size)
+        DownloadException.Kind.Checksum -> context.getString(R.string.smart_model_invalid_hash)
+        DownloadException.Kind.Storage -> context.getString(R.string.smart_model_invalid_io)
+        DownloadException.Kind.Schedule -> context.getString(R.string.smart_model_failure_schedule)
+        null -> state.message
+    }
+    return if (state.timeout) context.getString(R.string.smart_model_failure_timeout, reason) else reason
+}
+
 /** A pack's name; the AI library's own labels are English only. */
 @StringRes
-private fun packLabel(pack: ModelPack): Int = when (pack) {
+internal fun packLabel(pack: ModelPack): Int = when (pack) {
     ModelPack.Search -> R.string.smart_pack_search
     ModelPack.Text -> R.string.smart_pack_text
     ModelPack.Faces -> R.string.smart_pack_faces

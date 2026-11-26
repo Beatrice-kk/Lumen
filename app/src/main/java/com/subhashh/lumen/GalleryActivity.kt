@@ -54,9 +54,13 @@ class GalleryActivity : ComponentActivity() {
     }
 
     // A new app icon goes on once Lumen is out of sight (see LauncherIcon.applyPending).
+    @OptIn(com.subhashh.lumen.ai.LumenAiEngine::class)
     override fun onStop() {
         super.onStop()
-        if (!isChangingConfigurations) LauncherIcon.applyPending(this)
+        if (!isChangingConfigurations) {
+            com.subhashh.lumen.ai.ModelDownloads.stopDirect(this)
+            LauncherIcon.applyPending(this)
+        }
     }
 
     // Already open (the notification brings it to the front): same request, through the new intent.
