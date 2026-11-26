@@ -18,12 +18,17 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -52,6 +57,7 @@ import com.subhashh.lumen.ui.theme.LocalDarkTheme
 import com.subhashh.lumen.ui.theme.LocalGlassColors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -68,15 +74,24 @@ import org.maplibre.android.style.sources.GeoJsonSource
 import org.maplibre.geojson.Point
 import kotlin.coroutines.resume
 
+/** A provider owns the style and the conversion from stored GPS to its render coordinates. */
+internal object OpenFreeMap {
+    fun style(dark: Boolean): Style.Builder = Style.Builder().fromUri(
+        "https://tiles.openfreemap.org/styles/" + if (dark) "dark" else "liberty",
+    )
+
+    // OpenFreeMap and MapLibre's geographic API use WGS-84 degrees, including in China.
+    fun coordinate(point: GeoPoint) = LatLng(point.latitude, point.longitude)
+}
+
+private enum class MapLoad { Loading, Ready, Failed }
+
 /**
  * Maps for where photos were taken: MapLibre Native (open source, no telemetry) drawing
  * OpenFreeMap's vector tiles (OpenStreetMap data, free, no key, no account). Only used when
  * Settings → Photos & Videos → Maps is on; the tile server sees which area is shown.
  */
 object PhotoMaps {
-    private fun styleUrl(dark: Boolean) =
-        "https://tiles.openfreemap.org/styles/" + if (dark) "dark" else "liberty"
-
     /** How close the map starts: a few streets around the spot. */
     private const val Zoom = 14.5
 
@@ -97,10 +112,12 @@ object PhotoMaps {
         withContext(Dispatchers.Main) {
             ready(context)
             val options = MapSnapshotter.Options((w / density).toInt().coerceAtLeast(1), (h / density).toInt().coerceAtLeast(1))
-                .withStyleBuilder(Style.Builder().fromUri(styleUrl(dark)))
-                .withCameraPosition(CameraPosition.Builder().target(LatLng(p.latitude, p.longitude)).zoom(Zoom - 1).build())
+                .withStyleBuilder(OpenFreeMap.style(dark))
+                .withCameraPosition(CameraPosition.Builder().target(OpenFreeMap.coordinate(p)).zoom(Zoom - 1).build())
                 .withPixelRatio(density)
                 .withLogo(false)
+                .withAttribution(true)
+                .withLocalIdeographFontFamily("sans-serif")
             val snapshotter = MapSnapshotter(context, options)
             try {
                 suspendCancellableCoroutine { cont ->
@@ -118,20 +135,38 @@ object PhotoMaps {
     /** An interactive map of [p] with a pin; it follows Lumen's lifecycle. */
     @Composable
     fun Interactive(p: GeoPoint, dark: Boolean, pin: Color, modifier: Modifier = Modifier) {
+        var attempt by remember(p, dark) { mutableIntStateOf(0) }
+        Box(modifier) {
+            key(p, dark, attempt) {
+                InteractiveMap(p, dark, pin, onRetry = { attempt++ })
+            }
+        }
+    }
+
+    @Composable
+    private fun InteractiveMap(p: GeoPoint, dark: Boolean, pin: Color, onRetry: () -> Unit) {
         val context = LocalContext.current
         val lifecycle = LocalLifecycleOwner.current.lifecycle
+        var load by remember { mutableStateOf(MapLoad.Loading) }
         val map = remember {
             ready(context)
             // Texture mode: the map draws into the view hierarchy, so the glass buttons above it
             // can refract it.
-            MapView(context, MapLibreMapOptions.createFromAttributes(context).textureMode(true)).apply {
+            MapView(context, MapLibreMapOptions.createFromAttributes(context)
+                .textureMode(true)
+                .localIdeographFontFamily("sans-serif"),
+            ).apply {
                 onCreate(null)
+                addOnDidFailLoadingMapListener { load = MapLoad.Failed }
+                addOnDidFinishRenderingMapListener { fully -> if (fully) load = MapLoad.Ready }
                 getMapAsync { m ->
                     m.uiSettings.isLogoEnabled = false
-                    m.cameraPosition = CameraPosition.Builder().target(LatLng(p.latitude, p.longitude)).zoom(Zoom).build()
-                    val here = Point.fromLngLat(p.longitude, p.latitude)
+                    m.uiSettings.isAttributionEnabled = true
+                    val target = OpenFreeMap.coordinate(p)
+                    m.cameraPosition = CameraPosition.Builder().target(target).zoom(Zoom).build()
+                    val here = Point.fromLngLat(target.longitude, target.latitude)
                     m.setStyle(
-                        Style.Builder().fromUri(styleUrl(dark))
+                        OpenFreeMap.style(dark)
                             .withSource(GeoJsonSource("photo", here.toJson()))
                             .withLayer(
                                 CircleLayer("photo-pin", "photo").withProperties(
@@ -145,7 +180,7 @@ object PhotoMaps {
                 }
             }
         }
-        DisposableEffect(lifecycle) {
+        DisposableEffect(lifecycle, map) {
             val observer = LifecycleEventObserver { _, event ->
                 when (event) {
                     Lifecycle.Event.ON_START -> map.onStart()
@@ -163,7 +198,20 @@ object PhotoMaps {
                 map.onDestroy()
             }
         }
-        AndroidView(factory = { map }, modifier = modifier)
+        LaunchedEffect(map) {
+            delay(12_000)
+            if (load == MapLoad.Loading) load = MapLoad.Failed
+        }
+        AndroidView(factory = { map }, modifier = Modifier.fillMaxSize())
+        if (load != MapLoad.Ready) {
+            Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface), contentAlignment = Alignment.Center) {
+                if (load == MapLoad.Failed) {
+                    TextButton(onClick = onRetry) { Text(stringResource(R.string.viewer_map_retry)) }
+                } else {
+                    Text(stringResource(R.string.viewer_map_loading))
+                }
+            }
+        }
     }
 }
 
@@ -179,7 +227,8 @@ fun MapPreview(point: GeoPoint, onOpen: () -> Unit, modifier: Modifier = Modifie
     BoxWithConstraints(modifier) {
         val w = constraints.maxWidth
         val h = constraints.maxHeight
-        val result by key(point, dark, w, h, density) {
+        var attempt by remember(point, dark) { mutableIntStateOf(0) }
+        val result by key(point, dark, w, h, density, attempt) {
             produceState<Result<Bitmap?>?>(PhotoMaps.cached(point, dark, w, h)?.let { Result.success(it) }) {
                 if (value == null && w > 0 && h > 0) {
                     value = try {
@@ -200,7 +249,11 @@ fun MapPreview(point: GeoPoint, onOpen: () -> Unit, modifier: Modifier = Modifie
             }
         } else {
             Box(Modifier.fillMaxSize().background(LocalGlassColors.current.selection), contentAlignment = Alignment.Center) {
-                Text(stringResource(if (result == null) R.string.viewer_map_loading else R.string.viewer_map_unavailable))
+                if (result == null) {
+                    Text(stringResource(R.string.viewer_map_loading))
+                } else {
+                    TextButton(onClick = { attempt++ }) { Text(stringResource(R.string.viewer_map_retry)) }
+                }
             }
         }
     }

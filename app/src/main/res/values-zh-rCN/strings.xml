@@ -459,8 +459,8 @@
     <string name="settings_film_strip">胶片条</string>
     <string name="settings_swipe_up_details">上滑查看详情</string>
     <string name="settings_group_location">位置</string>
-    <string name="settings_maps_footer">在照片详情中用地图显示拍摄地点。地图图块从 OpenFreeMap 下载（使用 OpenStreetMap 数据）：该服务只能获知显示的地图区域，无法获知其他信息。关闭后仅显示地点名称和坐标，Lumen 也不会连接该服务。</string>
-    <string name="settings_maps">地图</string>
+    <string name="settings_maps_footer">底图由 OpenFreeMap 提供，使用 OpenStreetMap 数据。服务可从图块请求推断正在查看的区域。地名和 GPS 坐标可在断网时查看。</string>
+    <string name="settings_maps">在线地图</string>
     <string name="settings_group_videos">视频</string>
     <string name="settings_autoplay_videos">自动播放视频</string>
     <string name="settings_loop_videos">循环播放视频</string>
@@ -822,7 +822,7 @@
     <string name="viewer_location_invalid">位置元数据无效</string>
     <string name="viewer_place_unavailable">暂无地名</string>
     <string name="viewer_map_loading">正在加载地图…</string>
-    <string name="viewer_map_unavailable">地图暂不可用</string>
+    <string name="viewer_map_retry">地图暂不可用 · 重试</string>
     <string name="viewer_date_unavailable">拍摄日期未知</string>
     <string name="viewer_focal_equivalent">等效 %1$d mm</string>
     <string name="viewer_open_in_maps">在地图中打开</string>

@@ -60,6 +60,15 @@ class LumenPrefsTest {
     }
 
     @Test
+    fun onlineMapsRequireAnOptInAndPersistTheChoice() {
+        assertFalse(prefs.showMaps)
+        prefs.showMaps = true
+        assertTrue(LumenPrefs(context).showMaps)
+        prefs.showMaps = false
+        assertFalse(LumenPrefs(context).showMaps)
+    }
+
+    @Test
     fun unknownEnumNamesFallBackToDefaults() {
         // A setting renamed or removed in a later version, or a hand-edited backup.
         raw.edit()

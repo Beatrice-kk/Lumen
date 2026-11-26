@@ -236,14 +236,14 @@ class LumenPrefs(context: Context) {
         get() = prefs.getBoolean(KeyModelWifiOnly, true)
         set(value) = prefs.edit { putBoolean(KeyModelWifiOnly, value) }
 
-    /** Details → Location shows a map (tiles from OpenFreeMap); off: place name and coordinates only. */
     /** Viewer: swiping up on a photo opens its details. Off for phones whose own gestures swipe up. */
     var swipeUpForDetails: Boolean
         get() = prefs.getBoolean(KeySwipeUpDetails, true)
         set(value) = prefs.edit { putBoolean(KeySwipeUpDetails, value) }
 
+    /** Opt in to sharing the visible area with OpenFreeMap when viewing a map. */
     var showMaps: Boolean
-        get() = prefs.getBoolean(KeyShowMaps, true)
+        get() = prefs.getBoolean(KeyShowMaps, false)
         set(value) = prefs.edit { putBoolean(KeyShowMaps, value) }
 
     /**
