@@ -49,6 +49,8 @@ import com.subhashh.lumen.ui.people.FaceAvatar
 import com.subhashh.lumen.ui.theme.Lumen
 import java.util.Locale
 
+internal const val AllPhotosAlbum = "cn-photos"
+internal const val DateAlbum = "cn-date"
 internal const val CameraAlbum = "cn-camera"
 internal const val RecordingsAlbum = "cn-recordings"
 internal const val MotionAlbum = "cn-motion"

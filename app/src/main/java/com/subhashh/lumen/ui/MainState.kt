@@ -81,6 +81,7 @@ internal class MainState(
     /** Collection open inside the Collections tab, if any. */
     var openCollection by openCollectionState
     val photoLocationCache by lazy { com.subhashh.lumen.data.PhotoLocationCache(appContext) }
+    var searchDate by mutableStateOf<GalleryDateRange?>(null)
     var searchAlbumReturn by mutableStateOf(false)
     var albumParent by mutableStateOf<String?>(null)
     var placeTitle by mutableStateOf<String?>(null)

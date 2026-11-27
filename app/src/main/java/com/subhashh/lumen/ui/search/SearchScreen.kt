@@ -219,6 +219,7 @@ fun SearchScreen(
     chineseSearchRequiresAccurate: Boolean = false,
     showScores: Boolean = false,
     sourceStatus: String? = null,
+    galleryHome: (@Composable (PaddingValues) -> Unit)? = null,
 ) {
     val colors = MaterialTheme.colorScheme
     val keyboard = LocalSoftwareKeyboardController.current
@@ -235,6 +236,10 @@ fun SearchScreen(
     val bucket = ImageKeys.thumbBucket(cellPx)
 
     if (query.isBlank()) {
+        if (galleryHome != null) {
+            galleryHome(contentPadding)
+            return
+        }
         Suggestions(recent, suggested, suggestions, contentPadding, onSuggestion, onClearRecent, modifier, topPeople) { onOpenPerson(CollectionKeys.person(it.id)) }
         return
     }

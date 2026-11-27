@@ -36,4 +36,12 @@
     <string name="phase4_motion_loading">正在查找动态照片…</string>
     <string name="phase4_campus">校园</string>
     <string name="phase4_pets">宠物</string>
+    <string name="phase4_last_week">上周</string>
+    <string name="phase4_last_month">上月</string>
+    <string name="phase4_this_year">今年</string>
+    <string name="phase4_last_year">去年</string>
+    <string name="phase4_spring_festival">春节</string>
+    <string name="phase4_lantern_festival">元宵节</string>
+    <string name="phase4_history">历史记录</string>
+    <string name="phase4_ocr_index">文字识别仍在为图库建立索引。</string>
 </resources>

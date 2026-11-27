@@ -332,7 +332,9 @@ private fun MainState.Scaffold(
     val coverPageDescending = sort == LibrarySort.Date || sortDescending
     val itemsOf = { key: String ->
         when (key) {
-            CollectionKeys.Library -> if (gallery && openCollection == CollectionKeys.Library) library.orEmpty().asReversed() else libraryItems
+            CollectionKeys.Library -> libraryItems
+            AllPhotosAlbum -> library.orEmpty().asReversed()
+            DateAlbum -> searchDate?.photos(library.orEmpty().asReversed(), java.time.ZoneId.systemDefault()).orEmpty()
             CameraAlbum -> cameraItems
             RecordingsAlbum -> recordings
             MotionAlbum -> motionItems.orEmpty()
@@ -370,7 +372,7 @@ private fun MainState.Scaffold(
         GridSections.of(context, libraryItems, if (gallery) SectionMode.Days else gridSectionMode)
     }
     /** The open album's photos and their headers, shared by its grid and the viewer's close flight. */
-    val openItems = remember(documentItems, motionItems, openCollection, library, trash, hidden, hiddenUnlocked, sort, sortDescending, allPeople, personFilter, personSort, personSortDescending, placeMembers) {
+    val openItems = remember(documentItems, motionItems, searchDate, openCollection, library, trash, hidden, hiddenUnlocked, sort, sortDescending, allPeople, personFilter, personSort, personSortDescending, placeMembers) {
         openCollection?.takeIf { it != CollectionKeys.Hidden }?.let(itemsOf)
     }
     val collectionSections = remember(openItems, gridSectionMode, openCollection) {
@@ -437,7 +439,7 @@ private fun MainState.Scaffold(
             }
             return@close
         }
-        val cover = heroWithLabel(openCollection) ?: run {
+        val cover = heroWithLabel(openCollection).takeUnless { searchAlbumReturn } ?: run {
             openCollection = target
             if (target == null && searchAlbumReturn) {
                 searching = true
@@ -696,7 +698,7 @@ private fun MainState.Scaffold(
     val galleryAlbumsState = rememberLazyListState()
     val galleryAlbumsPage: @Composable (Modifier) -> Unit = { pageModifier ->
         GalleryAlbums(
-            all = MediaCollection(CollectionKeys.Library, stringResource(R.string.phase4_all_photos),
+            all = MediaCollection(AllPhotosAlbum, stringResource(R.string.phase4_all_photos),
                 library?.lastOrNull { !it.isVideo } ?: library?.lastOrNull(), library.orEmpty().size),
             utilities = utilities,
             camera = MediaCollection(CameraAlbum, stringResource(R.string.phase4_camera), cameraItems.firstOrNull(), cameraItems.size),
@@ -758,7 +760,7 @@ private fun MainState.Scaffold(
                     }
                 },
             ) {
-            MainPages(this@Scaffold, pick, library, allItems, excluded, hidden, hiddenAll, hiddenFolderList, utilities, folders, libraryItems, librarySections, openItems, collectionSections, months, years, selectedItems, searchSections, searchAlbums, personMatches, unnamedSubject, smartPending, search.sourceStatus, search.chineseSearchRequiresAccurate, smartSuggestions, searchSuggestions, chronological, scrollLabel, statusTop, navBottom, gridPadding, heroHeight, libraryGrid, collectionGrid, hiddenGrid, searchGrid, monthsList, yearsList, zoomBarScroll, transition, coverTransition, activity, exportLauncher, favoritesLauncher, importLauncher, itemsOf, personOf, heroWithLabel, setPicked, onGridColumns, onAlbumColumns, rememberSearch, toast, needsAllFiles, openHidden, openViewer, collectionsPage, peoplePage, people, timelinePlaces, previousNav, navTrail, coverOpen && !searching && settingsPage == null, backGesture)
+            MainPages(this@Scaffold, pick, library, allItems, excluded, hidden, hiddenAll, hiddenFolderList, utilities, folders, libraryItems, librarySections, openItems, collectionSections, months, years, selectedItems, searchSections, searchAlbums, personMatches, unnamedSubject, smartPending, search.sourceStatus, search.chineseSearchRequiresAccurate, smartSuggestions, searchSuggestions, chronological, scrollLabel, statusTop, navBottom, gridPadding, heroHeight, libraryGrid, collectionGrid, hiddenGrid, searchGrid, monthsList, yearsList, zoomBarScroll, transition, coverTransition, activity, exportLauncher, favoritesLauncher, importLauncher, itemsOf, personOf, heroWithLabel, setPicked, onGridColumns, onAlbumColumns, rememberSearch, toast, needsAllFiles, openHidden, openViewer, collectionsPage, peoplePage, people, timelinePlaces, cities, previousNav, navTrail, coverOpen && !searching && settingsPage == null, backGesture)
             }
             if (!coverTransition.overViewer) CoverTransitionOverlay(coverTransition)
         }
@@ -786,6 +788,7 @@ private fun MainState.Scaffold(
                 GalleryTabBar(tab, onSelect = { target ->
                     if (target != tab) {
                         openCollection = null
+                        searchAlbumReturn = false
                         tab = target
                     }
                 }, modifier = Modifier.align(Alignment.BottomCenter))

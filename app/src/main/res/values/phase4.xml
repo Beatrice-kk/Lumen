@@ -36,4 +36,12 @@
     <string name="phase4_motion_loading">Finding motion photos…</string>
     <string name="phase4_campus">Campus</string>
     <string name="phase4_pets">Pets</string>
+    <string name="phase4_last_week">Last week</string>
+    <string name="phase4_last_month">Last month</string>
+    <string name="phase4_this_year">This year</string>
+    <string name="phase4_last_year">Last year</string>
+    <string name="phase4_spring_festival">Spring Festival</string>
+    <string name="phase4_lantern_festival">Lantern Festival</string>
+    <string name="phase4_history">Search history</string>
+    <string name="phase4_ocr_index">Text recognition is still indexing the library.</string>
 </resources>

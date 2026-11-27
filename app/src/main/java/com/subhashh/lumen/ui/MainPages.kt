@@ -145,6 +145,7 @@ internal fun BoxScope.MainPages(
     peoplePage: @Composable (Modifier) -> Unit,
     people: List<Pair<com.subhashh.lumen.ai.Person, MediaItem>>,
     timelinePlaces: Map<Long, GalleryPlace>,
+    cities: List<GalleryPlace>,
     /** Material: the page Back leads to, and the pages behind that; and the gesture taking us there. */
     previous: PageNav?,
     trail: List<PageNav>,
@@ -157,6 +158,51 @@ internal fun BoxScope.MainPages(
         // the page to go back to is drawn too, under the one on top.
         val material = com.subhashh.lumen.ui.theme.Lumen.material
         val gallery = com.subhashh.lumen.ui.theme.Lumen.flyme && pick == null
+        val openSearchCollection: (String) -> Unit = { key ->
+            if (gallery) {
+                searchAlbumReturn = true
+                albumParent = null
+                personFromPeople = false
+            } else tab = LumenTab.Collections
+            searching = false
+            settingsPage = null
+            openCollection = key
+        }
+        val gallerySearchHome: (@Composable (PaddingValues) -> Unit)? = if (!gallery) null else { padding ->
+            val dates by androidx.compose.runtime.produceState(emptyList<Pair<GalleryDateRange, MediaItem>>(), library) {
+                value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                    val zone = java.time.ZoneId.systemDefault()
+                    val newest = library.orEmpty().asReversed()
+                    galleryDateRanges(java.time.LocalDate.now(zone)).mapNotNull { range ->
+                        val items = range.photos(newest, zone)
+                        (items.firstOrNull { !it.isVideo } ?: items.firstOrNull())?.let { range to it }
+                    }
+                }
+            }
+            GallerySearchHome(
+                dates, people, cities, documentItems, recentSearches, padding,
+                onDate = { date ->
+                    searchDate = date
+                    openSearchCollection(DateAlbum)
+                },
+                onPerson = { openSearchCollection(CollectionKeys.person(it.id)) },
+                onPlace = { place ->
+                    placeTitle = place.title
+                    placeMembers = place.photos.associate { it.item.uri to it.item.modified }
+                    openSearchCollection(CollectionKeys.PlacePhotos)
+                },
+                onThing = { openSearchCollection(CollectionKeys.documents(it)) },
+                onTerm = {
+                    searchFilter = com.subhashh.lumen.ui.search.SearchSourceFilter.All
+                    searchQuery = it
+                    rememberSearch(it)
+                },
+                onClear = {
+                    prefs.recentSearches = emptyList()
+                    recentSearches = emptyList()
+                },
+            )
+        }
         val page: @Composable (PageNav) -> Unit = { nav ->
             when {
                 nav.searching -> SearchScreen(
@@ -164,6 +210,7 @@ internal fun BoxScope.MainPages(
                     sections = searchSections,
                     lookingInside = smartPending,
                     sourceStatus = sourceStatus,
+                    galleryHome = gallerySearchHome,
                     showScores = remember(searching) { prefs.searchDetails },
                     chineseSearchRequiresAccurate = chineseSearchRequiresAccurate,
                     expanded = searchExpanded,
@@ -174,10 +221,7 @@ internal fun BoxScope.MainPages(
                     unnamed = unnamedSubject,
                     onOpenPerson = { key ->
                         rememberSearch(searchQuery)
-                        searching = false
-                        settingsPage = null
-                        tab = LumenTab.Collections
-                        openCollection = key
+                        openSearchCollection(key)
                     },
                     onNamePerson = { person ->
                         personNameSuggestion = searchQuery.trim().split(Regex("\\s+")).joinToString(" ") { w -> w.replaceFirstChar { it.uppercase() } }
@@ -208,12 +252,7 @@ internal fun BoxScope.MainPages(
                         searchSection = section
                         openViewer(CollectionKeys.Search, index)
                     },
-                    onOpenAlbum = { key ->
-                        searching = false
-                        settingsPage = null
-                        tab = LumenTab.Collections
-                        openCollection = key
-                    },
+                    onOpenAlbum = openSearchCollection,
                     onSuggestion = { searchQuery = it },
                     picked = if (pick?.multiple == true) picked.keys else null,
                     columns = searchColumns,
@@ -480,7 +519,8 @@ internal fun BoxScope.MainPages(
                             title = pickTitle(pick, picked.size) ?: selection?.takeIf { !material }?.let { selectionTitle(selectedItems) }
                                 ?: (placeTitle ?: stringResource(R.string.places_photos_here)).takeIf { key == CollectionKeys.PlacePhotos }
                                 ?: when (key) {
-                                    CollectionKeys.Library -> stringResource(R.string.phase4_all_photos)
+                                    AllPhotosAlbum -> stringResource(R.string.phase4_all_photos)
+                                    DateAlbum -> searchDate?.let { stringResource(it.title) }
                                     CameraAlbum -> stringResource(R.string.phase4_camera)
                                     RecordingsAlbum -> stringResource(R.string.phase4_recordings)
                                     MotionAlbum -> stringResource(R.string.phase4_motion)

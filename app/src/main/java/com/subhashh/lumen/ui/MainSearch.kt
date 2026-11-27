@@ -1,7 +1,5 @@
 package com.subhashh.lumen.ui
 
-import android.provider.Settings
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -9,7 +7,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import com.subhashh.lumen.R
 import com.subhashh.lumen.ai.ModelCatalog
 import com.subhashh.lumen.ai.ModelDownloads
@@ -17,13 +14,10 @@ import com.subhashh.lumen.ai.SmartSearch
 import com.subhashh.lumen.data.MediaCollection
 import com.subhashh.lumen.data.MediaItem
 import com.subhashh.lumen.data.SearchIndex
-import com.subhashh.lumen.data.PlaceLookup
-import com.subhashh.lumen.data.hasMediaLocationPermission
 import com.subhashh.lumen.data.matchesPlaceQuery
 import com.subhashh.lumen.ui.search.SearchSection
 import com.subhashh.lumen.ui.search.SearchSourceFilter
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
@@ -56,9 +50,11 @@ internal fun MainState.searchResults(
     administrativeMedia: List<com.subhashh.lumen.data.AdministrativePhotos>,
 ): SearchResults {
     // Search: an index rebuilt off the main thread whenever the library changes, queried on
-    // every keystroke (a few ms). The previous results stay up while the next ones compute.
-    val searchIndex by produceState<SearchIndex?>(null, library) {
-        value = library?.let { withContext(Dispatchers.Default) { SearchIndex.build(it) } }
+    // every keystroke. Key each lookup so previous results cannot appear under a new query.
+    val searchIndex by key(library) {
+        produceState<SearchIndex?>(null) {
+            value = library?.let { withContext(Dispatchers.Default) { SearchIndex.build(it) } }
+        }
     }
     val keywordResults by key(searching, searchIndex, searchQuery) { produceState<List<MediaItem>?>(null) {
         if (!searching || searchQuery.isBlank()) return@produceState
@@ -175,15 +171,18 @@ internal fun MainState.searchResults(
             }
         }
     }
+    val ocrInstalled = remember(searching, modelRevision) { com.subhashh.lumen.ai.OcrModel.installed(context) }
+    val searchIndexProgress by com.subhashh.lumen.ai.SmartIndex.progress.collectAsState()
+    val ocrIndexProgress by com.subhashh.lumen.ai.SmartIndex.textProgress.collectAsState()
     val sourceStatus = when {
         searchQuery.isBlank() -> null
         searchFilter == SearchSourceFilter.Visual && installed == null -> context.getString(R.string.phase4_visual_model)
-        searchFilter == SearchSourceFilter.Visual && !smartPending && smart?.first == searchQuery &&
-            smart?.second == null && queryPhrases == null && peopleGroup == null && !chineseSearchRequiresAccurate ->
+        searchFilter == SearchSourceFilter.Visual && !chineseSearchRequiresAccurate &&
+            searchIndexProgress?.let { it.indexed < it.total } == true ->
             context.getString(R.string.phase4_visual_index)
-        searchFilter == SearchSourceFilter.Ocr && !remember(searching, modelRevision, searchQuery) {
-            com.subhashh.lumen.ai.OcrModel.installed(context)
-        } -> context.getString(R.string.phase4_ocr_model)
+        searchFilter == SearchSourceFilter.Ocr && !ocrInstalled -> context.getString(R.string.phase4_ocr_model)
+        searchFilter == SearchSourceFilter.Ocr && ocrIndexProgress?.let { it.indexed < it.total } == true ->
+            context.getString(R.string.phase4_ocr_index)
         else -> null
     }
     val allSources = searchFilter == SearchSourceFilter.All
