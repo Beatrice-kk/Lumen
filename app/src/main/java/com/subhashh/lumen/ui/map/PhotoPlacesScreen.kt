@@ -198,46 +198,62 @@ private fun PlacesContent(
     var failed by remember { mutableStateOf(false) }
     val recovery by cache.recoveryReport.collectAsState()
     var recovering by remember { mutableStateOf(false) }
+    var recoveryFailed by remember { mutableStateOf(false) }
     var showReport by remember { mutableStateOf(false) }
+    val startRecovery = {
+        request = 0
+        recoveryFailed = false
+        recovering = true
+    }
     if (recoverOnEntry) LaunchedEffect(Unit) {
-        request = -1
+        startRecovery()
         onRecoveryStarted()
+    }
+    LaunchedEffect(recovering) {
+        if (recovering) {
+            try {
+                cache.recoverFolders(library) {}
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                recoveryFailed = true
+            }
+            recovering = false
+        }
     }
     val folderChanges by cache.folderChanges.collectAsState()
     val snapshot by produceState<PhotoLocationSnapshot?>(null, request, folderChanges.takeIf { request == 0 }) {
         try {
             failed = false
-            value = when {
-                request < 0 -> {
-                    recovering = true
-                    cache.recoverFolders(library) {}
-                    cache.cached(library)
-                }
-                request == 0 -> cache.cached(library)
-                else -> cache.scan(library) { done, total -> scanning = done to total }
-            }
+            value = if (request == 0) cache.cached(library)
+            else cache.scan(library) { done, total -> scanning = done to total }
         } catch (error: CancellationException) {
             throw error
         } catch (_: Exception) {
             failed = true
         } finally {
             scanning = null
-            recovering = false
         }
     }
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         TextButton(onClick = onManageFolders, enabled = !recovering) { Text(stringResource(R.string.places_recover)) }
         if (hasFolders && !recovering && scanning == null) {
-            TextButton(onClick = { request = minOf(-1, request - 1) }) { Text(stringResource(R.string.places_recover_start)) }
+            TextButton(onClick = startRecovery) { Text(stringResource(R.string.places_recover_start)) }
         }
     }
-    recovery?.let { report ->
+    if (recoveryFailed) {
+        Text(stringResource(R.string.places_scan_failed), modifier = Modifier.padding(horizontal = 16.dp))
+    }
+    val report = recovery
+    if (recovering || report != null) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(stringResource(R.string.places_recover_progress, report.processed, report.candidates, report.recovered), Modifier.weight(1f))
-            if (recovering) TextButton(onClick = { request = 0 }) { Text(stringResource(R.string.common_cancel)) }
+            val progress = if (report == null) stringResource(R.string.places_loading)
+            else stringResource(R.string.places_recover_progress, report.processed, report.candidates, report.recovered)
+            Text(progress, Modifier.weight(1f))
+            if (recovering) TextButton(onClick = { recovering = false }) { Text(stringResource(R.string.common_cancel)) }
             else TextButton(onClick = { showReport = true }) { Text(stringResource(R.string.common_details)) }
         }
-        if (showReport) AlertDialog(
+        if (showReport && report != null && !recovering) AlertDialog(
             onDismissRequest = { showReport = false },
             title = { Text(stringResource(R.string.places_recover)) },
             text = { Text(stringResource(R.string.places_recover_report, report.existing, report.absent, report.incomplete,
