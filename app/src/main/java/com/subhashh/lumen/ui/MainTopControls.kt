@@ -4,6 +4,7 @@ import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.activity.result.IntentSenderRequest
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
@@ -119,22 +120,12 @@ internal fun BoxScope.MainTopControls(
             )
         }
 
-        if (gallery && !viewerOpen && !selecting && !searching && !inSettings && !inCollection) {
-            GalleryToolbar(
-                onSearch = {
-                    searchQuery = ""
-                    searchFilter = SearchSourceFilter.All
-                    focusSearch = false
-                    searching = true
-                },
-                modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding(),
-            )
-        }
         if (searching && !viewerOpen && !selecting) {
             val fieldPosition = if (material) {
                 Modifier.align(Alignment.BottomCenter).imePadding().navigationBarsPadding()
             } else {
                 Modifier.align(Alignment.TopCenter).statusBarsPadding()
+                    .then(if (gallery) Modifier.background(com.subhashh.lumen.ui.theme.Lumen.colors.groupedPage) else Modifier)
             }
             Column(fieldPosition.padding(horizontal = 16.dp, vertical = 8.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {

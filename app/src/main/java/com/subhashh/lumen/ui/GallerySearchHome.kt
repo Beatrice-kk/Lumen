@@ -48,10 +48,11 @@ internal fun GallerySearchHome(
     onThing: (String) -> Unit,
     onTerm: (String) -> Unit,
     onClear: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val inset = PaddingValues(horizontal = 16.dp)
     val spacing = Arrangement.spacedBy(9.dp)
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = contentPadding, verticalArrangement = Arrangement.spacedBy(13.dp)) {
+    LazyColumn(modifier.fillMaxSize(), contentPadding = contentPadding, verticalArrangement = Arrangement.spacedBy(13.dp)) {
         if (dates.isNotEmpty()) item("date-shortcuts") {
             LazyRow(contentPadding = inset, horizontalArrangement = spacing) {
                 items(dates, key = { it.first.title }) { (date, cover) ->

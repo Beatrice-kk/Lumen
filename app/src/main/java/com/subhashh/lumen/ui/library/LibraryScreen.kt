@@ -128,6 +128,7 @@ fun LibraryScreen(
      */
     topContent: (@Composable (Modifier) -> Unit)? = null,
     initialScroll: Boolean = true,
+    timelineToolbar: (@Composable () -> Unit)? = null,
     galleryTimeline: Boolean = false,
     dayLocation: (Long) -> Pair<String, () -> Unit>? = { null },
 ) {
@@ -213,19 +214,24 @@ fun LibraryScreen(
                 key = { i ->
                     when (val entry = entries[i]) {
                         is GridEntry.Header -> "h${entry.key}"
+                        GridEntry.Toolbar -> "gallery-toolbar"
                         is GridEntry.Cell -> entry.item.id
                     }
                 },
                 span = { i ->
                     when {
-                        entries[i] is GridEntry.Header -> GridItemSpan(maxLineSpan)
+                        entries[i] !is GridEntry.Cell -> GridItemSpan(maxLineSpan)
                         mosaic != null -> GridItemSpan(mosaic.spans[i])
                         else -> GridItemSpan(1)
                     }
                 },
-                contentType = { i -> if (entries[i] is GridEntry.Header) 0 else 1 },
+                contentType = { i -> entries[i]::class },
             ) { i ->
                 val entry = entries[i]
+                if (entry == GridEntry.Toolbar) {
+                    timelineToolbar?.invoke()
+                    return@items
+                }
                 if (entry is GridEntry.Header) {
                     val location = dayLocation(entry.key)
                     if (galleryTimeline) {

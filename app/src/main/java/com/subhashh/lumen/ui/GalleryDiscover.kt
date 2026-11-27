@@ -74,6 +74,8 @@ internal fun GalleryDiscover(
     onGenerate: () -> Unit,
     onCollection: (String) -> Unit,
     onFilterEdit: (MediaItem, PhotoFilter) -> Unit,
+    toolbar: @Composable () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val keyboard = LocalSoftwareKeyboardController.current
     val generate = {
@@ -82,9 +84,10 @@ internal fun GalleryDiscover(
     }
     val inset = PaddingValues(horizontal = 16.dp)
     LazyColumn(
-        Modifier.fillMaxSize().imePadding(), state = state, contentPadding = contentPadding,
+        modifier.fillMaxSize().imePadding(), state = state, contentPadding = contentPadding,
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
+        item("toolbar") { toolbar() }
         item("memories") { GallerySectionHeading(R.string.phase4_memories, Modifier.padding(horizontal = 16.dp)) }
         if (memories.isNotEmpty()) item("cards") {
             LazyRow(contentPadding = inset, horizontalArrangement = Arrangement.spacedBy(10.dp)) {

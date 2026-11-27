@@ -39,6 +39,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
@@ -397,7 +398,7 @@ private fun MainState.Scaffold(
     }
     val gridSectionMode = if (sort == LibrarySort.Date) sectionMode else SectionMode.None
     val librarySections = remember(libraryItems, gridSectionMode, gallery) {
-        GridSections.of(context, libraryItems, if (gallery) SectionMode.Days else gridSectionMode)
+        GridSections.of(context, libraryItems, if (gallery) SectionMode.Days else gridSectionMode, toolbar = gallery)
     }
     /** The open album's photos and their headers, shared by its grid and the viewer's close flight. */
     val openItems = remember(documentItems, motionItems, searchDate, openCollection, library, trash, hidden, hiddenUnlocked, sort, sortDescending, allPeople, personFilter, personSort, personSortDescending, placeMembers) {
@@ -723,11 +724,14 @@ private fun MainState.Scaffold(
         index >= 0
     }
 
+    val rootPadding = PaddingValues(bottom = navBottom + 82.dp)
+    val rootModifier = Modifier.padding(top = statusTop).clipToBounds()
     val discoverState = rememberLazyListState()
     val discoverPage: @Composable () -> Unit = {
         GalleryDiscover(
             memories = memories, preview = library?.lastOrNull { !it.isVideo },
-            state = discoverState, contentPadding = gridPadding,
+            state = discoverState, contentPadding = rootPadding, modifier = rootModifier,
+            toolbar = { GalleryToolbar(onSearch = ::openGallerySearch) },
             description = memoryDescription,
             onDescriptionChange = {
                 memoryDescription = it
@@ -757,7 +761,8 @@ private fun MainState.Scaffold(
             recordings = MediaCollection(RecordingsAlbum, stringResource(R.string.phase4_recordings), recordings.firstOrNull(), recordings.size),
             folders = ordinaryFolders, apps = appFolders, people = people, places = cities,
             things = documentItems, motionCount = motionItems?.size, lockSet = lockSet, state = galleryAlbumsState,
-            contentPadding = gridPadding, modifier = pageModifier,
+            contentPadding = rootPadding, modifier = pageModifier.then(rootModifier),
+            toolbar = { GalleryToolbar(onSearch = ::openGallerySearch) },
             onOpen = { key ->
                 personFromPeople = false
                 if (key == CollectionKeys.Hidden) openHidden() else openCollectionFromCard(key)

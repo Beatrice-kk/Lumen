@@ -124,6 +124,7 @@ internal fun GalleryAlbums(
     state: LazyListState,
     contentPadding: PaddingValues,
     onOpen: (String) -> Unit,
+    toolbar: @Composable () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val favorite = utilities.first { it.key == CollectionKeys.Favorites }
@@ -136,6 +137,7 @@ internal fun GalleryAlbums(
         contentPadding = contentPadding,
         verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {
+        item("toolbar") { toolbar() }
         item("covers") {
             Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 HeroAlbum(all, Modifier.weight(1.18f), onOpen)

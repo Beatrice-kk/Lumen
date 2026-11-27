@@ -117,6 +117,7 @@ fun TimelineScreen(
     emptyText: String,
     modifier: Modifier = Modifier,
     showHeader: Boolean = true,
+    toolbar: (@Composable () -> Unit)? = null,
 ) {
     val cardHeight = if (level == ZoomLevel.Years) 320.dp else 220.dp
 
@@ -135,6 +136,7 @@ fun TimelineScreen(
                 .fillMaxSize()
                 .padding(horizontal = 12.dp),
         ) {
+            if (toolbar != null) item("toolbar") { toolbar() }
             items(periods, key = { it.firstIndex }) { period ->
                 PeriodCard(period, cardHeight, onClick = { onOpen(period) })
             }

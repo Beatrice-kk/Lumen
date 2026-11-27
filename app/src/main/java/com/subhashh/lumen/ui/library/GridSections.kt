@@ -23,6 +23,7 @@ enum class SectionMode(@StringRes val labelRes: Int) {
 /** One cell of a sectioned grid: a date header spanning the row, or a photo. */
 @Immutable
 sealed interface GridEntry {
+    data object Toolbar : GridEntry
     data class Header(val label: String, val key: Long) : GridEntry
     data class Cell(val item: MediaItem, val itemIndex: Int) : GridEntry
 }
@@ -40,25 +41,26 @@ class GridSections(val entries: List<GridEntry>, private val gridIndex: IntArray
     fun itemAt(gridIndex: Int): MediaItem? {
         val i = gridIndex.coerceIn(0, (entries.size - 1).coerceAtLeast(0))
         // A header is always followed by at least one photo.
-        return (entries.getOrNull(i) as? GridEntry.Cell ?: entries.getOrNull(i + 1) as? GridEntry.Cell)?.item
+        return (i..i + 2).firstNotNullOfOrNull { (entries.getOrNull(it) as? GridEntry.Cell)?.item }
     }
 
     companion object {
         /** [context] supplies the localized "Today" / "Yesterday" for day headers. */
-        fun of(context: Context, items: List<MediaItem>, mode: SectionMode): GridSections {
-            if (mode == SectionMode.None) {
+        fun of(context: Context, items: List<MediaItem>, mode: SectionMode, toolbar: Boolean = false): GridSections {
+            if (mode == SectionMode.None && !toolbar) {
                 return GridSections(items.mapIndexed { i, item -> GridEntry.Cell(item, i) }, IntArray(items.size) { it })
             }
             val zone = ZoneId.systemDefault()
             val today = LocalDate.now(zone)
             val formats = Formats(context)
             val entries = ArrayList<GridEntry>(items.size + items.size / 8)
+            if (toolbar) entries += GridEntry.Toolbar
             val gridIndex = IntArray(items.size)
             var lastKey = Long.MIN_VALUE
             items.forEachIndexed { i, item ->
                 val date = Instant.ofEpochMilli(item.takenAt).atZone(zone).toLocalDate()
                 val key = if (mode == SectionMode.Days) date.toEpochDay() else date.year * 12L + date.monthValue
-                if (key != lastKey) {
+                if (mode != SectionMode.None && key != lastKey) {
                     entries += GridEntry.Header(formats.label(date, mode, today), key)
                     lastKey = key
                 }

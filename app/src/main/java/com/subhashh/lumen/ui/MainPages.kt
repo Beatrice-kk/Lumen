@@ -12,6 +12,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.runtime.Composable
@@ -159,6 +161,12 @@ internal fun BoxScope.MainPages(
         // the page to go back to is drawn too, under the one on top.
         val material = com.subhashh.lumen.ui.theme.Lumen.material
         val gallery = com.subhashh.lumen.ui.theme.Lumen.flyme && pick == null
+        val galleryRootPadding = PaddingValues(bottom = navBottom + 82.dp)
+        val galleryRoot = Modifier.padding(top = statusTop).clipToBounds()
+        val searchTop = statusTop + (if (searchQuery.isBlank() || selection != null) 68.dp else 116.dp)
+        val galleryToolbar: @Composable () -> Unit = {
+            GalleryToolbar(onSearch = { openGallerySearch() })
+        }
         val openSearchCollection: (String) -> Unit = { key ->
             if (gallery) {
                 searchAlbumReturn = true
@@ -182,6 +190,7 @@ internal fun BoxScope.MainPages(
             }
             GallerySearchHome(
                 dates, people, cities, documentItems, recentSearches, padding,
+                modifier = Modifier.padding(top = searchTop).clipToBounds(),
                 onDate = { date ->
                     searchDate = date
                     openSearchCollection(DateAlbum)
@@ -237,7 +246,11 @@ internal fun BoxScope.MainPages(
                     },
                     gridState = searchGrid,
                     // Material's field is at the bottom: the page starts right under the status bar.
-                    contentPadding = PaddingValues(top = statusTop + (if (material) 8.dp else if (searchQuery.isBlank()) 72.dp else 116.dp), bottom = navBottom + (if (material) 130.dp else 96.dp)),
+                    contentPadding = if (gallery) PaddingValues(bottom = navBottom + 92.dp) else PaddingValues(
+                        top = statusTop + (if (material) 8.dp else if (searchQuery.isBlank()) 72.dp else 116.dp),
+                        bottom = navBottom + (if (material) 130.dp else 96.dp),
+                    ),
+                    modifier = if (gallery) Modifier.padding(top = searchTop).clipToBounds() else Modifier,
                     topPeople = people,
                     selection = selection.takeIf { pick == null },
                     onSelectionChange = { section, chosen ->
@@ -397,6 +410,7 @@ internal fun BoxScope.MainPages(
                         } else onGridColumns,
                         initialScroll = !gallery,
                         galleryTimeline = gallery,
+                        timelineToolbar = galleryToolbar.takeIf { gallery },
                         dayLocation = { day ->
                             timelinePlaces[day]?.let { place ->
                                 val label = if (place.otherCities == 0) place.title
@@ -418,12 +432,12 @@ internal fun BoxScope.MainPages(
                         curvedEdge = curvedEdge,
                         items = libraryItems,
                         gridState = libraryGrid,
-                        contentPadding = gridPadding,
+                        contentPadding = if (gallery) galleryRootPadding else gridPadding,
                         transition = transition,
                         onOpen = { index -> openViewer(CollectionKeys.Library, index) },
                         // Stays composed under Years/Months (hidden, so not drawn): coming back to
                         // All is instant and keeps its scroll position.
-                        modifier = Modifier.graphicsLayer { alpha = if (zoomLevel == ZoomLevel.All) 1f else 0f },
+                        modifier = (if (gallery) galleryRoot else Modifier).graphicsLayer { alpha = if (zoomLevel == ZoomLevel.All) 1f else 0f },
                     )
                     AnimatedContent(
                         targetState = zoomLevel,
@@ -438,14 +452,16 @@ internal fun BoxScope.MainPages(
                                 periods = if (level == ZoomLevel.Years) years else months,
                                 level = level,
                                 listState = if (level == ZoomLevel.Years) yearsList else monthsList,
-                                contentPadding = gridPadding,
+                                contentPadding = if (gallery) galleryRootPadding else gridPadding,
+                                toolbar = galleryToolbar.takeIf { gallery },
+                                modifier = if (gallery) galleryRoot else Modifier,
                                 emptyText = stringResource(filter.emptyText),
                                 showHeader = !material && !gallery,
                                 onOpen = { period ->
                                     if (level == ZoomLevel.Years) {
                                         zoomLevel = ZoomLevel.Months
                                         val first = months.indexOfFirst { it.year == period.year }
-                                        if (first >= 0) scope.launch { monthsList.scrollToItem(first) }
+                                        if (first >= 0) scope.launch { monthsList.scrollToItem(first + if (gallery) 1 else 0) }
                                     } else {
                                         zoomLevel = ZoomLevel.All
                                         scope.launch { libraryGrid.scrollToItem(librarySections.gridIndexOf(period.firstIndex)) }
