@@ -6,6 +6,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -16,8 +17,12 @@ import com.subhashh.lumen.ai.SmartSearch
 import com.subhashh.lumen.data.MediaCollection
 import com.subhashh.lumen.data.MediaItem
 import com.subhashh.lumen.data.SearchIndex
+import com.subhashh.lumen.data.PlaceLookup
+import com.subhashh.lumen.data.hasMediaLocationPermission
+import com.subhashh.lumen.data.matchesPlaceQuery
 import com.subhashh.lumen.ui.search.SearchSection
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
@@ -58,6 +63,35 @@ internal fun MainState.searchResults(
     }
     // "Quoted phrases": only items whose read text or caption has exactly that, like Google Photos.
     val queryPhrases = remember(searchQuery) { com.subhashh.lumen.ai.QueryParts.phrases(searchQuery) }
+    var locationAllowed by remember { androidx.compose.runtime.mutableStateOf(hasMediaLocationPermission(context)) }
+    androidx.lifecycle.compose.LifecycleResumeEffect(Unit) {
+        locationAllowed = hasMediaLocationPermission(context)
+        onPauseOrDispose { locationAllowed = false }
+    }
+    val administrativeMedia by key(searching, library, locationAllowed) {
+        produceState(emptyList<com.subhashh.lumen.data.AdministrativePhotos>()) {
+            if (!searching || !locationAllowed || library == null) return@produceState
+            value = try {
+                PlaceLookup.groupChineseMedia(context, photoLocationCache.cached(library).located)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: java.io.IOException) {
+                emptyList()
+            } catch (_: android.database.sqlite.SQLiteException) {
+                emptyList()
+            }
+        }
+    }
+    val locationMatches by key(administrativeMedia, searchQuery, queryPhrases) {
+        produceState(emptyList<MediaItem>()) {
+            val query = searchQuery.trim()
+            if (queryPhrases != null || !isHanQueryWithoutLatin(query) || query.length < 2) return@produceState
+            value = withContext(Dispatchers.Default) {
+                administrativeMedia.asSequence().filter { it.name.matchesPlaceQuery(query) }
+                    .flatMap { it.photos.asSequence() }.map { it.item }.sortedByDescending { it.takenAt }.toList()
+            }
+        }
+    }
     // Words read in photos (Settings → Smart Search → Text Read): exact, so right after the
     // name and date matches. A full-text lookup, a few ms, so no typing pause.
     val textMatches by produceState<List<Long>?>(null, searchQuery) {
@@ -104,7 +138,7 @@ internal fun MainState.searchResults(
         delay(250)
         value = searchQuery to SmartSearch.search(context, searchQuery.trim())
     }
-    val smartHits = if (chineseSearchRequiresAccurate) null else smart?.second?.hits
+    val smartHits = if (chineseSearchRequiresAccurate) null else smart?.takeIf { it.first == searchQuery }?.second?.hits
     val smartPending = installed != null && !chineseSearchRequiresAccurate && searchQuery.isNotBlank() &&
         smart?.first != searchQuery
     // People named like the search (every word starts one of the name's words): exact, so
@@ -124,7 +158,7 @@ internal fun MainState.searchResults(
     // Exact name, folder and date matches first, then people of that name and photos with the
     // words in them (newest first), then Smart Search's, best first; each photo once.
     // With Search Details, one section per way of matching instead, each complete on its own.
-    val searchSections = remember(keywordResults, captionMatches, personMatches, peopleGroup, queryPhrases, textMatches, smartHits, library, searchDetails) {
+    val searchSections = remember(keywordResults, locationMatches, captionMatches, personMatches, peopleGroup, queryPhrases, textMatches, smartHits, library, searchDetails) {
         // Quoted: exact text only, no name or date matches.
         val keyword = if (queryPhrases != null) emptyList() else keywordResults ?: return@remember null
         val byId = library.orEmpty().associateBy { it.id }
@@ -132,27 +166,31 @@ internal fun MainState.searchResults(
         val personIds = peopleGroup?.map { it.mediaIds }?.reduce { a, b -> a intersect b }?.toList()
             ?: personMatches.flatMap { it.first.mediaIds }
         if (!searchDetails) {
-            val seen = keyword.mapTo(HashSet()) { it.id }
+            val seen = locationMatches.mapTo(HashSet()) { it.id }
+            val distinctKeywords = keyword.filter { seen.add(it.id) }
             val ofCaptions = captionMatches.orEmpty().mapNotNull { byId[it] }.filter { seen.add(it.id) }.sortedByDescending { it.takenAt }
             val ofPeople = personIds.mapNotNull { byId[it] }
                 .filter { seen.add(it.id) }.sortedByDescending { it.takenAt }
             val ofText = textMatches.orEmpty().mapNotNull { byId[it] }.filter { seen.add(it.id) }.sortedByDescending { it.takenAt }
             val ofSmart = smartHits.orEmpty().mapNotNull { hit -> byId[hit.mediaId]?.takeIf { seen.add(it.id) } }
-            return@remember listOf(SearchSection(SearchSection.All, 0, keyword + ofCaptions + ofPeople + ofText + ofSmart))
+            return@remember listOf(SearchSection(SearchSection.All, 0, locationMatches + distinctKeywords + ofCaptions + ofPeople + ofText + ofSmart))
         }
+        val locatedIds = locationMatches.mapTo(HashSet()) { it.id }
+        val remaining: (MediaItem) -> Boolean = { it.id !in locatedIds }
         listOf(
-            SearchSection(SearchSection.Names, R.string.main_search_section_names, keyword),
-            SearchSection("captions", R.string.main_search_section_captions, captionMatches.orEmpty().mapNotNull { byId[it] }.sortedByDescending { it.takenAt }),
+            SearchSection("locations", R.string.collections_places, locationMatches),
+            SearchSection(SearchSection.Names, R.string.main_search_section_names, keyword.filter(remaining)),
+            SearchSection("captions", R.string.main_search_section_captions, captionMatches.orEmpty().mapNotNull { byId[it] }.filter(remaining).sortedByDescending { it.takenAt }),
             SearchSection(
                 SearchSection.People, R.string.main_people,
-                personIds.distinct().mapNotNull { byId[it] }.sortedByDescending { it.takenAt },
+                personIds.distinct().mapNotNull { byId[it] }.filter(remaining).sortedByDescending { it.takenAt },
             ),
             SearchSection(
                 SearchSection.Text, R.string.main_search_section_text,
-                textMatches.orEmpty().mapNotNull { byId[it] }.sortedByDescending { it.takenAt },
+                textMatches.orEmpty().mapNotNull { byId[it] }.filter(remaining).sortedByDescending { it.takenAt },
             ),
             SearchSection(
-                SearchSection.Smart, R.string.main_search_section_smart, smartHits.orEmpty().mapNotNull { byId[it.mediaId] },
+                SearchSection.Smart, R.string.main_search_section_smart, smartHits.orEmpty().mapNotNull { byId[it.mediaId] }.filter(remaining),
                 scores = smartHits.orEmpty().associate { it.mediaId to it.score },
             ),
         )
@@ -198,7 +236,7 @@ internal fun MainState.searchResults(
         }
     }
     return SearchResults(
-        searchSections, smartPending, chineseSearchRequiresAccurate, personMatches, unnamedSubject,
+        searchSections, smartPending, chineseSearchRequiresAccurate && locationMatches.isEmpty(), personMatches, unnamedSubject,
         searchAlbums, searchSuggestions, rememberSearch, smartSuggestions,
     )
 }
