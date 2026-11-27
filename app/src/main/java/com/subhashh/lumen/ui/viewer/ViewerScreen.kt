@@ -247,7 +247,9 @@ fun ViewerScreen(
     }
     val sheetVisible by remember { derivedStateOf { motion.reveal > 0f } }
     // Settings → Photos & Videos → Maps, read each time the viewer opens.
-    val showMaps = remember { com.subhashh.lumen.data.LumenPrefs(context).showMaps }
+    val mapPrefs = remember(context) { com.subhashh.lumen.data.LumenPrefs(context) }
+    var showMaps by remember(mapPrefs) { mutableStateOf(mapPrefs.showMaps) }
+    var confirmOnlineMaps by remember { mutableStateOf(false) }
     // Settings → Photos & Videos → Film Strip.
     val filmStrip = remember { com.subhashh.lumen.data.LumenPrefs(context).filmStrip }
     // Live Text: the lines Text Reading kept for the photo, at once. A photo it hasn't read is
@@ -318,8 +320,32 @@ fun ViewerScreen(
     /** The caption being edited from the details sheet: the item and its caption so far. */
     var captionEdit by remember { mutableStateOf<Pair<MediaItem, String>?>(null) }
     var captionVersion by remember { mutableIntStateOf(0) }
+    var locationRefresh by remember { mutableIntStateOf(0) }
+    var locationDocumentFor by remember { mutableStateOf<MediaItem?>(null) }
+    val openLocationDocument = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        val target = locationDocumentFor
+        locationDocumentFor = null
+        if (uri != null) scope.launch {
+            val remembered = if (target == null) false else try {
+                com.subhashh.lumen.data.PhotoLocationCache(context).use { it.rememberDocument(context, target, uri) }
+            } catch (error: kotlinx.coroutines.CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                false
+            }
+            if (remembered) {
+                locationRefresh++
+                return@launch
+            }
+            context.startActivity(
+                android.content.Intent(context, com.subhashh.lumen.ExternalViewerActivity::class.java)
+                    .setData(uri)
+                    .addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION),
+            )
+        }
+    }
     /** The spot shown on the full-screen map, from the details sheet; null when it's closed. */
-    var mapOf by remember { mutableStateOf<com.subhashh.lumen.data.GeoPoint?>(null) }
+    var mapOf by remember { mutableStateOf<Pair<com.subhashh.lumen.data.GeoPoint, String>?>(null) }
     // Composition only cares whether the photo is displaced, not by how much.
     val atRest by remember { derivedStateOf { motion.dismissX == 0f && motion.dismissY == 0f } }
     // A photo with people that stays on screen gets a light along their outline, once: they can be
@@ -335,7 +361,6 @@ fun ViewerScreen(
         val line = com.subhashh.lumen.ai.Cutout.outline(context, ref) ?: return@LaunchedEffect
         if (current?.id == item.id && !cutout.open) outline = item.id to line
     }
-    var locationRefresh by remember { mutableIntStateOf(0) }
     var moreOpen by remember { mutableStateOf(false) }
     // Slideshow: hides the chrome and advances on a timer (Settings → Slideshow: interval, slide
     // or fade, shuffle, repeat); any tap stops it.
@@ -1045,7 +1070,14 @@ fun ViewerScreen(
                     onSearchText(word)
                 },
                 player = player?.takeIf { current.isVideo },
-                onOpenMap = { if (showMaps) mapOf = it else MediaActions.openInMaps(context, it) },
+                onOpenMap = { point, title -> mapOf = point to title },
+                onEnableMaps = { confirmOnlineMaps = true },
+                onOpenLocationDocument = if (!inHidden && com.subhashh.lumen.data.ExternalMedia.isMediaStore(current.uri)) {
+                    {
+                        locationDocumentFor = current
+                        openLocationDocument.launch(arrayOf("image/*"))
+                    }
+                } else null,
                 onAllowLocation = { locationPermission.launch(Manifest.permission.ACCESS_MEDIA_LOCATION) },
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
@@ -1085,12 +1117,32 @@ fun ViewerScreen(
             },
             onDismiss = { captionEdit = null },
         )
-        mapOf?.let { point ->
+        mapOf?.let { (point, title) ->
             com.subhashh.lumen.ui.map.PhotoMapScreen(
                 point = point,
-                title = null,
+                title = title,
+                online = showMaps,
                 onBack = { mapOf = null },
                 onOpenInMaps = { MediaActions.openInMaps(context, point) },
+            )
+        }
+        if (confirmOnlineMaps) {
+            androidx.compose.material3.AlertDialog(
+                onDismissRequest = { confirmOnlineMaps = false },
+                title = { Text(stringResource(R.string.viewer_enable_detailed_map)) },
+                text = { Text(stringResource(R.string.settings_maps_footer)) },
+                confirmButton = {
+                    androidx.compose.material3.TextButton(onClick = {
+                        mapPrefs.showMaps = true
+                        showMaps = true
+                        confirmOnlineMaps = false
+                    }) { Text(stringResource(R.string.common_allow)) }
+                },
+                dismissButton = {
+                    androidx.compose.material3.TextButton(onClick = { confirmOnlineMaps = false }) {
+                        Text(stringResource(R.string.common_cancel))
+                    }
+                },
             )
         }
     }

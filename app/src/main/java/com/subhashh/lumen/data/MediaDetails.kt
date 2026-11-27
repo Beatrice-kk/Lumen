@@ -105,6 +105,7 @@ object MediaDetailsLoader {
         var volumeName: String? = null
         var dateAdded: Long? = null
         var dateModified: Long? = null
+        var foundMediaRecord = false
         if (item.uri.scheme == "content" && !ExternalMedia.isMediaStore(item.uri)) {
             // Opened from another app: only what that app's provider offers.
             runCatching {
@@ -132,6 +133,7 @@ object MediaDetailsLoader {
             runCatching {
                 resolver.query(item.uri, columns, null, null, null)?.use { c ->
                     if (c.moveToFirst()) {
+                        foundMediaRecord = true
                         name = c.getString(0) ?: name
                         if (!c.isNull(1)) size = c.getLong(1)
                         val w = c.getInt(2)
@@ -158,9 +160,10 @@ object MediaDetailsLoader {
                 dateModified = file.lastModified().takeIf { it > 0 }
             }
         }
+        logLocationStage(context, "mediaRecord=$foundMediaRecord video=${item.isVideo}")
 
         var camera: CameraInfo? = null
-        val location: MediaLocation
+        var location: MediaLocation
         var frameRate: Float? = null
         var offset: String? = null
         var captureDate: LocalDateTime? = null
@@ -176,7 +179,7 @@ object MediaDetailsLoader {
             val source = readMetadataSource(context, item.uri) { uri ->
                 MediaMetadataRetriever().use { retriever ->
                     retriever.setDataSource(context, uri)
-                    val point = parseVideoLocation(retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_LOCATION))
+                    val point = readVideoLocation(context, uri, item.mimeType, retriever)
                     val frames = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_FRAME_COUNT)
                         ?.toLongOrNull()
                     if (frames != null && item.durationMs > 0) frameRate = frames * 1000f / item.durationMs
@@ -192,7 +195,7 @@ object MediaDetailsLoader {
         } else {
             val source = readMetadataSource(context, item.uri) { uri -> openExif(context, uri) }
             val exif = source.value
-            location = source.locationFailure?.let { MediaLocation.missing(it) } ?: checkNotNull(exif).readLocation()
+            location = source.locationFailure?.let { MediaLocation.missing(it) } ?: checkNotNull(exif).readLocation(context)
             if (exif != null) {
                 offset = (exif.getAttribute(ExifInterface.TAG_OFFSET_TIME_ORIGINAL) ?: exif.getAttribute(ExifInterface.TAG_OFFSET_TIME))
                     ?.trim()?.takeIf { it.isNotEmpty() }
@@ -207,6 +210,16 @@ object MediaDetailsLoader {
                 camera = readCamera(exif)
             }
         }
+        val modified = dateModified
+        if ((location.status == LocationStatus.IncompleteOriginal || location.status == LocationStatus.OriginalUnavailable) && modified != null) {
+            val cached = try {
+                PhotoLocationCache(context).use { it.cachedPosition(item.copy(modified = modified / 1000, size = size)) }
+            } catch (_: android.database.sqlite.SQLiteException) {
+                null
+            }
+            if (cached != null) location = MediaLocation(cached, LocationStatus.Available)
+        }
+        logLocationStage(context, "coordinates=${location.status}")
         storedDimensions?.let { (w, h) ->
             val rotated = rotation % 180 != 0
             width = if (rotated) h else w

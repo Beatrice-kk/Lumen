@@ -299,7 +299,7 @@ class StyleRenderTest {
             DetailsSheet(
                 item = com.subhashh.lumen.data.media(7, takenAt = 1_760_000_000_000L, name = "IMG_2041.jpg", size = 2_400_000),
                 backdrop = backdrop, locationRefresh = 0, people = emptyList(), onOpenPerson = {}, onNameFace = { _, _ -> },
-                showMaps = false, onOpenMap = {}, onAllowLocation = {}, onRename = {}, onAdjustDate = {},
+                showMaps = false, onOpenMap = { _, _ -> }, onEnableMaps = {}, onAllowLocation = {}, onRename = {}, onAdjustDate = {},
                 onEditCaption = { _, _ -> }, captionVersion = 0, onSearch = {},
                 modifier = Modifier.align(Alignment.BottomCenter),
             )

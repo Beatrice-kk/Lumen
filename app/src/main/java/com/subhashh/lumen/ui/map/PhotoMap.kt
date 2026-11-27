@@ -9,6 +9,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -49,6 +50,7 @@ import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.subhashh.lumen.R
 import com.subhashh.lumen.data.GeoPoint
+import com.subhashh.lumen.data.logLocationStage
 import com.subhashh.lumen.ui.components.GlassIconButton
 import com.subhashh.lumen.ui.components.glass
 import com.subhashh.lumen.ui.components.pressable
@@ -91,7 +93,7 @@ private enum class MapLoad { Loading, Ready, Failed }
  * OpenFreeMap's vector tiles (OpenStreetMap data, free, no key, no account). Only used when
  * Settings → Photos & Videos → Maps is on; the tile server sees which area is shown.
  */
-object PhotoMaps {
+private object PhotoMaps {
     /** How close the map starts: a few streets around the spot. */
     private const val Zoom = 14.5
 
@@ -101,15 +103,16 @@ object PhotoMaps {
     }
 
     /** Rendered previews, so scrolling back to a photo doesn't fetch and draw again. */
-    private val previews = LruCache<String, Bitmap>(12)
+    private val previews = LruCache<PreviewKey, Bitmap>(12)
 
-    private fun key(p: GeoPoint, dark: Boolean, w: Int, h: Int) = "${p.latitude},${p.longitude},$dark,$w,$h"
+    data class PreviewKey(val point: GeoPoint, val dark: Boolean, val width: Int, val height: Int, val density: Float)
 
-    fun cached(p: GeoPoint, dark: Boolean, w: Int, h: Int): Bitmap? = previews.get(key(p, dark, w, h))
+    fun cached(key: PreviewKey): Bitmap? = previews.get(key)
 
     /** A still map of [p], [w]×[h] pixels; null when it can't be drawn (offline). */
-    suspend fun preview(context: Context, p: GeoPoint, dark: Boolean, w: Int, h: Int, density: Float): Bitmap? =
+    suspend fun preview(context: Context, key: PreviewKey): Bitmap? =
         withContext(Dispatchers.Main) {
+            val (p, dark, w, h, density) = key
             ready(context)
             val options = MapSnapshotter.Options((w / density).toInt().coerceAtLeast(1), (h / density).toInt().coerceAtLeast(1))
                 .withStyleBuilder(OpenFreeMap.style(dark))
@@ -129,22 +132,32 @@ object PhotoMaps {
                 }
             } finally {
                 snapshotter.cancel()
-            }?.also { previews.put(key(p, dark, w, h), it) }
+            }?.also { previews.put(key, it) }
         }
 
-    /** An interactive map of [p] with a pin; it follows Lumen's lifecycle. */
+    /** The map follows the viewer lifecycle and falls back to a local style on service errors. */
     @Composable
-    fun Interactive(p: GeoPoint, dark: Boolean, pin: Color, modifier: Modifier = Modifier) {
-        var attempt by remember(p, dark) { mutableIntStateOf(0) }
-        Box(modifier) {
-            key(p, dark, attempt) {
-                InteractiveMap(p, dark, pin, onRetry = { attempt++ })
+    fun Interactive(p: GeoPoint, dark: Boolean, pin: Color, online: Boolean, modifier: Modifier = Modifier) {
+        var useOffline by remember(p, dark, online) { mutableStateOf(!online) }
+        var attempt by remember(p, dark, online) { mutableIntStateOf(0) }
+        Box(modifier.background(MaterialTheme.colorScheme.surfaceContainer)) {
+            if (useOffline) {
+                OfflinePhotoMap(p, interactive = true, Modifier.fillMaxSize())
+            } else key(p, dark, attempt) {
+                InteractiveMap(p, dark, pin, onFailure = { useOffline = true })
+            }
+            if (useOffline && online) {
+                TextButton(
+                    onClick = { useOffline = false; attempt++ },
+                    modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 78.dp)
+                        .background(MaterialTheme.colorScheme.surface, CircleShape),
+                ) { Text(stringResource(R.string.viewer_map_retry)) }
             }
         }
     }
 
     @Composable
-    private fun InteractiveMap(p: GeoPoint, dark: Boolean, pin: Color, onRetry: () -> Unit) {
+    private fun InteractiveMap(p: GeoPoint, dark: Boolean, pin: Color, onFailure: () -> Unit) {
         val context = LocalContext.current
         var load by remember { mutableStateOf(MapLoad.Loading) }
         val map = remember {
@@ -161,6 +174,7 @@ object PhotoMaps {
                 getMapAsync { m ->
                     m.uiSettings.isLogoEnabled = false
                     m.uiSettings.isAttributionEnabled = true
+                    m.uiSettings.isTiltGesturesEnabled = false
                     val target = OpenFreeMap.coordinate(p)
                     m.cameraPosition = CameraPosition.Builder().target(target).zoom(Zoom).build()
                     val here = Point.fromLngLat(target.longitude, target.latitude)
@@ -183,11 +197,14 @@ object PhotoMaps {
             delay(12_000)
             if (load == MapLoad.Loading) load = MapLoad.Failed
         }
+        LaunchedEffect(load) {
+            if (load == MapLoad.Failed) onFailure()
+        }
         MapViewHost(map, Modifier.fillMaxSize())
         if (load != MapLoad.Ready) {
             Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface), contentAlignment = Alignment.Center) {
                 if (load == MapLoad.Failed) {
-                    TextButton(onClick = onRetry) { Text(stringResource(R.string.viewer_map_retry)) }
+                    Text(stringResource(R.string.viewer_map_unavailable))
                 } else {
                     Text(stringResource(R.string.viewer_map_loading))
                 }
@@ -225,42 +242,55 @@ internal fun MapViewHost(map: MapView, modifier: Modifier = Modifier) {
  * Keeps a loading or failure message separate from the locally resolved location.
  */
 @Composable
-fun MapPreview(point: GeoPoint, onOpen: () -> Unit, modifier: Modifier = Modifier) {
-    val context = LocalContext.current
+internal fun MapPreview(point: GeoPoint, online: Boolean, onOpen: () -> Unit, modifier: Modifier = Modifier) {
+    val light = MaterialTheme.colorScheme
     val dark = LocalDarkTheme.current
-    val density = LocalDensity.current.density
     BoxWithConstraints(modifier) {
+        val context = LocalContext.current
+        val density = LocalDensity.current.density
         val w = constraints.maxWidth
         val h = constraints.maxHeight
-        var attempt by remember(point, dark) { mutableIntStateOf(0) }
-        val result by key(point, dark, w, h, density, attempt) {
-            produceState<Result<Bitmap?>?>(PhotoMaps.cached(point, dark, w, h)?.let { Result.success(it) }) {
-                if (value == null && w > 0 && h > 0) {
-                    value = try {
-                        Result.success(withTimeoutOrNull(12_000) { PhotoMaps.preview(context, point, dark, w, h, density) })
-                    } catch (error: CancellationException) {
-                        throw error
-                    } catch (error: Exception) {
-                        Result.failure(error)
-                    }
-                }
+        val remoteKey = PhotoMaps.PreviewKey(point, dark, w, h, density)
+        var attempt by remember(point, dark, online) { mutableIntStateOf(0) }
+        val remote by key(remoteKey, online, attempt) {
+            produceState<Result<Bitmap?>?>(null) {
+                if (online) value = snapshot(context, remoteKey)
             }
         }
-        val image = result?.getOrNull()
-        if (image != null) {
-            Box(Modifier.fillMaxSize().pressable(onOpen, pressedScale = 0.97f)) {
-                Image(image.asImageBitmap(), contentDescription = stringResource(R.string.viewer_map), contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+        val remoteImage = remote?.getOrNull()
+        Box(Modifier.fillMaxSize().background(light.surfaceContainer)
+            .pressable(onOpen, pressedScale = 0.97f),
+        ) {
+            if (remoteImage != null) {
+                Image(remoteImage.asImageBitmap(), contentDescription = null,
+                    contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
                 Pin(Modifier.align(Alignment.Center))
-            }
-        } else {
-            Box(Modifier.fillMaxSize().background(LocalGlassColors.current.selection), contentAlignment = Alignment.Center) {
-                if (result == null) {
-                    Text(stringResource(R.string.viewer_map_loading))
-                } else {
-                    TextButton(onClick = { attempt++ }) { Text(stringResource(R.string.viewer_map_retry)) }
-                }
+            } else {
+                OfflinePhotoMap(point, interactive = false, Modifier.fillMaxSize())
             }
         }
+        if (online && remote != null && remoteImage == null) {
+            TextButton(
+                onClick = { attempt++ },
+                modifier = Modifier.align(Alignment.BottomEnd).padding(4.dp)
+                    .background(light.surface, CircleShape),
+            ) { Text(stringResource(R.string.viewer_map_retry)) }
+        }
+    }
+}
+
+private suspend fun snapshot(context: Context, key: PhotoMaps.PreviewKey): Result<Bitmap?> {
+    if (key.width <= 0 || key.height <= 0) return Result.success(null)
+    return try {
+        PhotoMaps.cached(key)?.let { return Result.success(it) }
+        val preview = withTimeoutOrNull(12_000) { PhotoMaps.preview(context, key) }
+        logLocationStage(context, "mapPreview online=true ready=${preview != null}")
+        Result.success(preview)
+    } catch (error: CancellationException) {
+        throw error
+    } catch (error: Exception) {
+        logLocationStage(context, "mapPreview online=true ready=false")
+        Result.failure(error)
     }
 }
 
@@ -277,7 +307,7 @@ private fun Pin(modifier: Modifier = Modifier) {
 
 /** Full-screen map of where a photo was taken, with glass Back and Open in Maps. */
 @Composable
-fun PhotoMapScreen(point: GeoPoint, title: String?, onBack: () -> Unit, onOpenInMaps: () -> Unit) {
+internal fun PhotoMapScreen(point: GeoPoint, title: String, online: Boolean, onBack: () -> Unit, onOpenInMaps: () -> Unit) {
     BackHandler(onBack = onBack)
     val backdrop = rememberLayerBackdrop()
     val glass = LocalGlassColors.current
@@ -286,14 +316,15 @@ fun PhotoMapScreen(point: GeoPoint, title: String?, onBack: () -> Unit, onOpenIn
             point,
             LocalDarkTheme.current,
             MaterialTheme.colorScheme.primary,
-            Modifier.fillMaxSize().layerBackdrop(backdrop),
+            online = online,
+            modifier = Modifier.fillMaxSize().layerBackdrop(backdrop),
         )
-        Row(
-            Modifier.statusBarsPadding().padding(horizontal = 16.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (!com.subhashh.lumen.ui.theme.Lumen.material) GlassIconButton(backdrop, LumenIcons.Back, stringResource(R.string.common_back), onClick = onBack)
-            if (title != null) {
+        Column(Modifier.statusBarsPadding()) {
+            Row(
+                Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                GlassIconButton(backdrop, LumenIcons.Back, stringResource(R.string.common_back), onClick = onBack)
                 Text(
                     title,
                     color = glass.content,
@@ -305,6 +336,11 @@ fun PhotoMapScreen(point: GeoPoint, title: String?, onBack: () -> Unit, onOpenIn
                         .padding(horizontal = 16.dp, vertical = 12.dp),
                 )
             }
+            if (!online) Text(
+                stringResource(R.string.places_local_map),
+                color = glass.contentSecondary,
+                modifier = Modifier.padding(horizontal = 24.dp).glass(backdrop, CircleShape).padding(10.dp),
+            )
         }
         Text(
             stringResource(R.string.viewer_open_in_maps),
@@ -319,4 +355,16 @@ fun PhotoMapScreen(point: GeoPoint, title: String?, onBack: () -> Unit, onOpenIn
                 .padding(horizontal = 20.dp, vertical = 14.dp),
         )
     }
+}
+
+internal fun localLandStyle(dark: Boolean): Style.Builder {
+    val water = if (dark) "#151e27" else "#dae6ef"
+    val land = if (dark) "#333b43" else "#edf0e5"
+    return Style.Builder().fromJson(
+        """
+        {"version":8,"sources":{"land":{"type":"geojson","data":"asset://places-world.geojson"}},
+          "layers":[{"id":"water","type":"background","paint":{"background-color":"$water"}},
+          {"id":"land","type":"fill","source":"land","paint":{"fill-color":"$land"}}]}
+        """.trimIndent(),
+    )
 }

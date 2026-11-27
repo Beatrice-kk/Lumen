@@ -11,10 +11,16 @@ import kotlin.math.floor
 internal class ChinaPlaces private constructor(private val cells: Map<Int, List<Area>>) {
     data class Name(val province: String, val city: String, val county: String) {
         fun display(): String = listOf(province, city, county).filter(String::isNotEmpty).joinToString(" · ")
+
+        fun label(): PlaceLabel {
+            val locality = listOf(city, county).filter(String::isNotEmpty).distinct()
+            val title = locality.ifEmpty { listOf(province) }.joinToString(" · ")
+            return PlaceLabel(title, province.takeUnless { it in locality || it == title }, this)
+        }
     }
 
     fun find(point: GeoPoint): Name? {
-        if (point.latitude !in 17.0..55.0 || point.longitude !in 72.0..136.0) return null
+        if (!covers(point)) return null
         val candidates = cells[cell(floor(point.longitude).toInt(), floor(point.latitude).toInt())] ?: return null
         val x = point.longitude * Scale
         val y = point.latitude * Scale
@@ -26,6 +32,27 @@ internal class ChinaPlaces private constructor(private val cells: Map<Int, List<
         val county = counties.singleOrNull()
         // Conflicting dataset edges or two overlapping districts should never claim a precise name.
         return county?.takeIf { province == null || province.province == it.province } ?: province
+    }
+
+    /** Existing district exteriors around the preview center, rendered over the offline land. */
+    fun outlines(point: GeoPoint): String? {
+        if (find(point) == null) return null
+        val x = floor(point.longitude).toInt()
+        val y = floor(point.latitude).toInt()
+        val nearby = buildSet {
+            for (lat in y - 1..y + 1) {
+                for (lon in x - 1..x + 1) addAll(cells[cell(lon, lat)].orEmpty())
+            }
+        }
+        val rings = nearby.filter { it.name.county.isNotEmpty() }.ifEmpty { nearby.toList() }
+        return buildString {
+            append("""{"type":"MultiLineString","coordinates":[""")
+            rings.forEachIndexed { index, area ->
+                if (index != 0) append(',')
+                area.exterior.appendOutline(this)
+            }
+            append("]}")
+        }
     }
 
     private class Ring(val points: IntArray) {
@@ -73,6 +100,20 @@ internal class ChinaPlaces private constructor(private val cells: Map<Int, List<
             }
             return if (inside) Position.Inside else Position.Outside
         }
+
+        fun appendOutline(out: StringBuilder) {
+            fun coordinate(index: Int) {
+                out.append('[').append(points[index].toDouble() / Scale)
+                    .append(',').append(points[index + 1].toDouble() / Scale).append(']')
+            }
+            out.append('[')
+            for (i in points.indices step 2) {
+                coordinate(i)
+                out.append(',')
+            }
+            coordinate(0)
+            out.append(']')
+        }
     }
 
     private enum class Position { Outside, Border, Inside }
@@ -84,6 +125,9 @@ internal class ChinaPlaces private constructor(private val cells: Map<Int, List<
 
     companion object {
         private const val Scale = 100_000
+
+        fun covers(point: GeoPoint): Boolean =
+            point.latitude in 17.0..55.0 && point.longitude in 72.0..136.0
 
         private fun cell(lon: Int, lat: Int) = (lat + 90) * 360 + (lon + 180)
 

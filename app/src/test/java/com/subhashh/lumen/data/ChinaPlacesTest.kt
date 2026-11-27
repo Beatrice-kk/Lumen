@@ -42,4 +42,13 @@ class ChinaPlacesTest {
         assertNull(PlaceLookup.describe(zh, GeoPoint(0.0, 0.0)))
         assertNull(PlaceLookup.describe(zh, GeoPoint(31.2573, 121.7921)))
     }
+
+    @Test fun detailLabelKeepsProvinceSeparateAndUsesBundledOutlines() = runBlocking {
+        val hangzhou = GeoPoint(30.2472, 120.1451)
+        val label = checkNotNull(PlaceLookup.label(zh, hangzhou))
+        assertEquals("杭州市 · 西湖区", label.title)
+        assertEquals("浙江省", label.subtitle)
+        assertTrue(checkNotNull(PlaceLookup.localOutlines(zh, hangzhou)).contains("MultiLineString"))
+        assertNull(PlaceLookup.localOutlines(zh, GeoPoint(-33.8568, 151.2153)))
+    }
 }

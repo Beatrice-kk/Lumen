@@ -71,7 +71,6 @@ import org.maplibre.android.geometry.LatLngBounds
 import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.MapLibreMapOptions
 import org.maplibre.android.maps.MapView
-import org.maplibre.android.maps.Style
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -376,16 +375,4 @@ private fun ClusterMarker(cluster: PhotoCluster, onClick: () -> Unit, modifier: 
             )
         }
     }
-}
-
-private fun localLandStyle(dark: Boolean): Style.Builder {
-    val water = if (dark) "#151e27" else "#dae6ef"
-    val land = if (dark) "#333b43" else "#edf0e5"
-    return Style.Builder().fromJson(
-        """
-        {"version":8,"sources":{"land":{"type":"geojson","data":"asset://places-world.geojson"}},
-          "layers":[{"id":"water","type":"background","paint":{"background-color":"$water"}},
-          {"id":"land","type":"fill","source":"land","paint":{"fill-color":"$land"}}]}
-        """.trimIndent(),
-    )
 }

@@ -1,9 +1,11 @@
 package com.subhashh.lumen.data
 
 import android.content.ContentValues
+import android.content.ContentUris
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
+import android.net.Uri
 import android.provider.MediaStore
 import java.io.File
 import kotlinx.coroutines.Dispatchers
@@ -41,6 +43,33 @@ internal class PhotoLocationCache(
         onCreate(db)
     }
 
+    suspend fun cachedPosition(item: MediaItem): GeoPoint? = withContext(Dispatchers.IO) {
+        if (!ExternalMedia.isMediaStore(item.uri) || !canRead()) return@withContext null
+        val version = mediaVersion() ?: return@withContext null
+        readableDatabase.query(
+            "positions", arrayOf("latitude", "longitude"),
+            "uri = ? AND store_version = ? AND modified = ? AND bytes = ?",
+            arrayOf(cacheKey(item), version, item.modified.toString(), item.size.toString()),
+            null, null, null,
+        ).use { cursor ->
+            if (!cursor.moveToFirst() || cursor.isNull(0) || cursor.isNull(1) || !canRead()) null
+            else GeoPoint(cursor.getDouble(0), cursor.getDouble(1))
+        }
+    }
+
+    /** Remembers only a user-selected document that Android maps to this same library item. */
+    suspend fun rememberDocument(context: Context, item: MediaItem, document: Uri): Boolean = withContext(Dispatchers.IO) {
+        if (!ExternalMedia.isMediaStore(item.uri) || !canRead() || item.isVideo) return@withContext false
+        val version = mediaVersion() ?: return@withContext false
+        val mapped = runCatching { MediaStore.getMediaUri(context, document) }.getOrNull() ?: return@withContext false
+        val before = stamp(context, item.uri) ?: return@withContext false
+        if (ContentUris.parseId(mapped) != item.id || MediaStore.getVolumeName(mapped) != before.volume) return@withContext false
+        val point = openExif(context, document).readLocation().point ?: return@withContext false
+        if (!canRead() || mediaVersion() != version || stamp(context, item.uri) != before) return@withContext false
+        save(version, mapOf(cacheKey(item) to Record(before.modified, before.bytes, point)))
+        true
+    }
+
     suspend fun cached(visible: List<MediaItem>): PhotoLocationSnapshot = withContext(Dispatchers.IO) {
         val items = eligible(visible)
         if (!canRead()) return@withContext PhotoLocationSnapshot(emptyList(), items.size)
@@ -49,7 +78,7 @@ internal class PhotoLocationCache(
         var missing = 0
         for (item in items) {
             ensureActive()
-            val record = records[item.uri.toString()]?.takeIf { it.matches(item) }
+            val record = records[cacheKey(item)]?.takeIf { it.matches(item) }
             if (record == null) missing++
             else record.point?.let { located += LocatedMedia(item, it) }
         }
@@ -64,14 +93,14 @@ internal class PhotoLocationCache(
                 val version = mediaVersion()
                 val records = version?.let(::read).orEmpty()
                 val located = ArrayList<LocatedMedia>()
-                val pending = items.count { records[it.uri.toString()]?.matches(it) != true }
+                val pending = items.count { records[cacheKey(it)]?.matches(it) != true }
                 val batch = LinkedHashMap<String, Record>()
                 var done = 0
                 var failures = 0
                 onProgress(done, pending)
                 for (item in items) {
                     ensureActive()
-                    val key = item.uri.toString()
+                    val key = cacheKey(item)
                     val known = records[key]?.takeIf { it.matches(item) }
                     if (known != null) {
                         known.point?.let { located += LocatedMedia(item, it) }
@@ -127,7 +156,7 @@ internal class PhotoLocationCache(
     }
 
     private fun prune(version: String, visible: List<MediaItem>, keys: Set<String>) = transaction {
-        val current = visible.mapTo(HashSet()) { it.uri.toString() }
+        val current = visible.mapTo(HashSet(), ::cacheKey)
         delete("positions", "store_version != ?", arrayOf(version))
         for (stale in keys) if (stale !in current) delete("positions", "uri = ?", arrayOf(stale))
     }
@@ -145,6 +174,21 @@ internal class PhotoLocationCache(
 
     private fun eligible(visible: List<MediaItem>): List<MediaItem> =
         visible.filter { ExternalMedia.isMediaStore(it.uri) }
+
+    private fun cacheKey(item: MediaItem): String {
+        val collection = if (item.isVideo) MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+        else MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+        return ContentUris.withAppendedId(collection, item.id).toString()
+    }
+
+    private data class Stamp(val volume: String, val modified: Long, val bytes: Long)
+
+    private fun stamp(context: Context, uri: Uri): Stamp? = context.contentResolver.query(
+        uri, arrayOf(MediaStore.MediaColumns.VOLUME_NAME, MediaStore.MediaColumns.DATE_MODIFIED, MediaStore.MediaColumns.SIZE),
+        null, null, null,
+    )?.use { cursor ->
+        if (cursor.moveToFirst()) Stamp(cursor.getString(0), cursor.getLong(1), cursor.getLong(2)) else null
+    }
 
     private companion object {
         fun storeVersion(context: Context): String? = runCatching {

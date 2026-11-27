@@ -610,7 +610,7 @@
     <string name="settings_film_strip">Film Strip</string>
     <string name="settings_swipe_up_details">Swipe Up for Details</string>
     <string name="settings_group_location">Location</string>
-    <string name="settings_maps_footer">Loads basemap tiles from OpenFreeMap using OpenStreetMap data. The service can infer the displayed area from tile requests. Place names and GPS coordinates remain available offline.</string>
+    <string name="settings_maps_footer">Loads detailed tiles from OpenFreeMap using OpenStreetMap data. The service can infer the displayed area from tile requests. An offline overview remains available when this is off.</string>
     <string name="settings_maps">Online maps</string>
     <string name="settings_group_videos">Videos</string>
     <string name="settings_autoplay_videos">Autoplay Videos</string>
@@ -1063,9 +1063,15 @@
     <string name="viewer_location">Location</string>
     <string name="viewer_location_absent">No GPS coordinates in this file</string>
     <string name="viewer_location_original_unavailable">Couldn’t open the original file to read GPS</string>
+    <string name="viewer_location_incomplete_original">Original location data is incomplete</string>
+    <string name="viewer_open_location_document">Open with system file picker</string>
     <string name="viewer_location_read_failed">Couldn’t read location metadata</string>
     <string name="viewer_location_invalid">Location metadata is invalid</string>
     <string name="viewer_place_unavailable">Place name unavailable</string>
+    <string name="viewer_shooting_location">Shooting location</string>
+    <string name="viewer_open_photo_map">View map</string>
+    <string name="viewer_enable_detailed_map">Enable detailed maps</string>
+    <string name="viewer_map_unavailable">Map unavailable</string>
     <string name="viewer_map_loading">Loading map…</string>
     <string name="viewer_map_retry">Map unavailable · Retry</string>
     <string name="viewer_date_unavailable">Capture date unavailable</string>

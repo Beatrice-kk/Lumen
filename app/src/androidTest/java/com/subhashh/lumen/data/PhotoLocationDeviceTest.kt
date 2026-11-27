@@ -1,0 +1,158 @@
+package com.subhashh.lumen.data
+
+import android.content.ContentUris
+import android.net.Uri
+import android.os.ParcelFileDescriptor
+import android.os.Bundle
+import android.provider.MediaStore
+import androidx.exifinterface.media.ExifInterface
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assume.assumeTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.io.FileInputStream
+import java.io.File
+import java.security.MessageDigest
+
+/** The public fixture set is installed separately under Pictures/LumenCN-Phase3-Public. */
+@RunWith(AndroidJUnit4::class)
+class PhotoLocationDeviceTest {
+    private val context = InstrumentationRegistry.getInstrumentation().targetContext
+
+    @Test fun readsPublicFixturesThroughMediaStore() = runBlocking {
+        val media = fixtures().associateBy { it.name }
+        assertEquals(6, media.size)
+        val expected = mapOf(
+            "beijing-public.jpg" to GeoPoint(39.9055, 116.3976),
+            "hangzhou-rotated.jpg" to GeoPoint(30.2472, 120.1451),
+            "shanghai-motion.jpg" to GeoPoint(31.2304, 121.4737),
+            "origin.jpg" to GeoPoint(0.0, 0.0),
+        )
+        for ((file, point) in expected) {
+            val details = MediaDetailsLoader.load(context, media.getValue(file))
+            assertEquals(file, LocationStatus.Available, details.locationStatus)
+            val actual = checkNotNull(details.location)
+            assertEquals(file, point.latitude, actual.latitude, 0.0001)
+            assertEquals(file, point.longitude, actual.longitude, 0.0001)
+        }
+        val missing = MediaDetailsLoader.load(context, media.getValue("no-gps.jpg"))
+        assertEquals(LocationStatus.Absent, missing.locationStatus)
+        assertNull(missing.location)
+    }
+
+    @Test fun readsThePublicRawVideoAndReportsProviderRedactionSeparately() = runBlocking {
+        val fixture = File(context.cacheDir, "phase3-sydney-video.mp4")
+        assertEquals("bcc666580a29f94c5c9eec388ba2c21a39211845cd7928c4013f523c830c9276", hash(fixture.readBytes()))
+        fun assertSydney(point: GeoPoint?) {
+            assertNotNull(point)
+            assertEquals(-33.8568, checkNotNull(point).latitude, 0.0001)
+            assertEquals(151.2153, point.longitude, 0.0001)
+        }
+        fixture.inputStream().use { assertSydney(readLocationBox(it.channel)?.point) }
+        val video = fixtures().single { it.name == "sydney-video.mp4" }
+        val original = MediaStore.setRequireOriginal(video.uri)
+        val bytes = context.contentResolver.openInputStream(original)?.use { it.readBytes() } ?: error("No fixture stream")
+        val details = MediaDetailsLoader.load(context, video)
+        val hasLoci = bytes.toString(Charsets.ISO_8859_1).contains("loci")
+        logLocationStage(context, "publicVideoOriginalMatches=${hash(bytes) == hash(fixture.readBytes())} publicVideoHasLoci=$hasLoci")
+        if (hasLoci || details.location != null) {
+            assertEquals(LocationStatus.Available, details.locationStatus)
+            assertSydney(details.location)
+        } else {
+            assertEquals(LocationStatus.Absent, details.locationStatus)
+            assertNull(details.location)
+        }
+    }
+
+    private fun hash(bytes: ByteArray): String =
+        MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+
+    @Test fun selectedPhotoNeverGuessesMissingGpsDirections() = runBlocking {
+        val id = InstrumentationRegistry.getArguments().getString("selectedImageId")?.toLongOrNull()
+        assumeTrue(id != null)
+        val uri = ContentUris.withAppendedId(MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), checkNotNull(id))
+        val item = checkNotNull(ExternalMedia.item(context, uri, "image/jpeg"))
+        if (InstrumentationRegistry.getArguments().getString("probeExif") == "true") {
+            probeOriginal(uri, ExifInterface.TAG_GPS_LATITUDE_REF, "NS")
+            probeOriginal(uri, ExifInterface.TAG_GPS_LONGITUDE_REF, "EW")
+        }
+        val details = MediaDetailsLoader.load(context, item)
+        if (details.locationStatus == LocationStatus.Available) assertNotNull(details.location)
+        else {
+            assertEquals(LocationStatus.IncompleteOriginal, details.locationStatus)
+            assertNull(details.location)
+        }
+    }
+
+    private fun probeOriginal(uri: Uri, tag: String, axis: String) {
+        val resolver = context.contentResolver
+        val original = MediaStore.setRequireOriginal(uri)
+        val range = openExif(context, original).getAttributeRange(tag) ?: return
+        logLocationStage(context, "sourceProbeOffset=${range[0]} size=${range[1]}")
+        val modes = listOf(original to "original", uri to "normal")
+        fun readByte(input: FileInputStream): String {
+            input.channel.position(range[0])
+            val first = input.read()
+            return when {
+                first < 0 -> "eof"
+                first == 0 -> "zero"
+                first.toChar() in axis -> "valid"
+                else -> "other"
+            }
+        }
+        for ((source, label) in modes) {
+            val fd = resolver.openFileDescriptor(source, "r") ?: continue
+            val axisByte = ParcelFileDescriptor.AutoCloseInputStream(fd).use(::readByte)
+            logLocationStage(context, "sourceProbe=$label axisByte=$axisByte")
+        }
+        val typed = runCatching {
+            val options = Bundle().apply { putBoolean(MediaStore.EXTRA_ACCEPT_ORIGINAL_MEDIA_FORMAT, true) }
+            resolver.openTypedAssetFileDescriptor(original, "image/jpeg", options)?.use { asset ->
+                asset.createInputStream().use(::readByte)
+            }
+        }.getOrNull()
+        val originalFormat = runCatching {
+            resolver.openFileDescriptor(original, "r")?.use { fd ->
+                val preserved = MediaStore.getOriginalMediaFormatFileDescriptor(context, fd)
+                ParcelFileDescriptor.AutoCloseInputStream(preserved).use(::readByte)
+            }
+        }.getOrNull()
+        logLocationStage(context, "sourceProbe=typedOriginal axisByte=$typed formatOriginal=$originalFormat")
+        @Suppress("DEPRECATION")
+        val path = resolver.query(uri, arrayOf(MediaStore.MediaColumns.DATA), null, null, null)?.use {
+            if (it.moveToFirst()) it.getString(0) else null
+        }
+        val raw = path?.let {
+            runCatching {
+                FileInputStream(it).use(::readByte)
+            }.getOrNull()
+        }
+        logLocationStage(context, "sourceProbe=filesystem axisByte=$raw")
+    }
+
+    private suspend fun fixtures(): List<MediaItem> {
+        val files = MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+        val entries = context.contentResolver.query(
+            files,
+            arrayOf(MediaStore.MediaColumns._ID, MediaStore.MediaColumns.MIME_TYPE),
+            "${MediaStore.MediaColumns.RELATIVE_PATH} = ?",
+            arrayOf("Pictures/LumenCN-Phase3-Public/"),
+            null,
+        )?.use { cursor ->
+            buildList {
+                while (cursor.moveToNext()) add(cursor.getLong(0) to cursor.getString(1))
+            }
+        }.orEmpty()
+        return entries.map { (id, mime) ->
+            val volume = MediaStore.VOLUME_EXTERNAL_PRIMARY
+            val collection = if (mime.startsWith("video/")) MediaStore.Video.Media.getContentUri(volume)
+            else MediaStore.Images.Media.getContentUri(volume)
+            checkNotNull(ExternalMedia.item(context, ContentUris.withAppendedId(collection, id), mime))
+        }
+    }
+}

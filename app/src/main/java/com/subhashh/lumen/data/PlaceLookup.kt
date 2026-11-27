@@ -8,6 +8,9 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.util.Locale
 import kotlin.math.cos
+import kotlinx.coroutines.CancellationException
+
+internal data class PlaceLabel(val title: String, val subtitle: String? = null, val admin: ChinaPlaces.Name? = null)
 
 /**
  * Offline reverse geocoding: nearest town of 5,000+ people from a bundled GeoNames table
@@ -29,28 +32,47 @@ object PlaceLookup {
     private val chinaMutex = Mutex()
     private var china: ChinaPlaces? = null
     private data class Query(val point: GeoPoint, val locale: Locale)
-    private data class Place(val name: String?)
+    private data class Place(val label: PlaceLabel?)
     private val names = LruCache<Query, Place>(256)
 
     /** Chinese administrative names from polygons where covered; the global gazetteer elsewhere. */
-    suspend fun describe(context: Context, point: GeoPoint): String? = withContext(Dispatchers.Default) {
+    suspend fun describe(context: Context, point: GeoPoint): String? =
+        label(context, point)?.let { it.admin?.display() ?: it.title }
+
+    internal suspend fun label(context: Context, point: GeoPoint): PlaceLabel? = withContext(Dispatchers.Default) {
         val locale = context.resources.configuration.locales[0] ?: Locale.getDefault()
         val key = Query(point, locale)
-        names.get(key)?.let { return@withContext it.name }
+        names.get(key)?.let { return@withContext it.label }
         val simplifiedChinese = locale.language == "zh" && locale.script != "Hant" &&
             (locale.script == "Hans" || locale.country !in listOf("HK", "MO", "TW"))
-        val label = if (simplifiedChinese) {
-            val boundaries = chinaMutex.withLock {
-                china ?: withContext(Dispatchers.IO) {
-                    context.assets.open("china-admin.lcnb").use(ChinaPlaces::read)
-                }.also { china = it }
-            }
-            boundaries.find(point)?.display() ?: nearby(context, point, locale, excludeMainland = true)
-        } else {
-            nearby(context, point, locale, excludeMainland = false)
-        }
+        val admin = if (simplifiedChinese) chineseAdmin(context, point) else null
+        val label = admin?.label()
+            ?: nearby(context, point, locale, excludeMainland = simplifiedChinese)?.let { PlaceLabel(it) }
         names.put(key, Place(label))
         label
+    }
+
+    internal suspend fun chineseAdmin(context: Context, point: GeoPoint): ChinaPlaces.Name? =
+        withContext(Dispatchers.Default) {
+            if (ChinaPlaces.covers(point)) chinaTable(context).find(point) else null
+        }
+
+    internal suspend fun localOutlines(context: Context, point: GeoPoint): String? =
+        withContext(Dispatchers.Default) {
+            if (!ChinaPlaces.covers(point)) return@withContext null
+            try {
+                chinaTable(context).outlines(point)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: java.io.IOException) {
+                null
+            }
+        }
+
+    private suspend fun chinaTable(context: Context): ChinaPlaces = chinaMutex.withLock {
+        china ?: withContext(Dispatchers.IO) {
+            context.assets.open("china-admin.lcnb").use(ChinaPlaces::read)
+        }.also { china = it }
     }
 
     private suspend fun nearby(context: Context, point: GeoPoint, locale: Locale, excludeMainland: Boolean): String? {

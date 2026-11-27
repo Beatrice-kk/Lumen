@@ -80,6 +80,8 @@ import com.subhashh.lumen.data.LocationStatus
 import com.subhashh.lumen.data.MediaItem
 import com.subhashh.lumen.data.MediaSource
 import com.subhashh.lumen.data.PlaceLookup
+import com.subhashh.lumen.data.PlaceLabel
+import com.subhashh.lumen.data.logLocationStage
 import com.subhashh.lumen.data.RawExtensions
 import com.subhashh.lumen.data.VideoInfo
 import com.subhashh.lumen.ai.FaceStore
@@ -135,11 +137,11 @@ fun DetailsSheet(
     onNameFace: (MediaItem, com.subhashh.lumen.ai.FaceIn) -> Unit,
     /** Lets a face grow into its person's page (and land back here on the way back). */
     coverTransition: com.subhashh.lumen.ui.transition.CoverTransition? = null,
-    /** Settings → Photos & Videos → Maps: a map of the spot; off, its name and coordinates only. */
     showMaps: Boolean,
-    /** Opens the full map of the spot (Maps on) or another app's (off). */
-    onOpenMap: (GeoPoint) -> Unit,
+    onOpenMap: (GeoPoint, String) -> Unit,
+    onEnableMaps: () -> Unit,
     onAllowLocation: () -> Unit,
+    onOpenLocationDocument: (() -> Unit)? = null,
     onRename: (MediaItem) -> Unit,
     onAdjustDate: (MediaItem) -> Unit,
     /** Opens the caption editor with the current caption (null: none yet). */
@@ -230,6 +232,11 @@ fun DetailsSheet(
         CaptionRow(caption, colors) { onEditCaption(item, caption) }
         Spacer(Modifier.height(14.dp))
 
+        if (d != null) {
+            LocationCard(d, showMaps, colors, onOpenMap, onEnableMaps, onAllowLocation, onOpenLocationDocument)
+            Spacer(Modifier.height(14.dp))
+        }
+
         if (shown.isNotEmpty() || waiting.isNotEmpty()) {
             if (material) SectionLabel(stringResource(R.string.main_people), colors)
             Row(
@@ -297,7 +304,7 @@ fun DetailsSheet(
         if (material) {
             // Material lays the rest out its own way: what Lumen sees first, then one list of details.
             WhatLumenSees(item, colors, onSearch, player)
-            MaterialDetails(item, d, colors, showMaps, onOpenMap, onAllowLocation, onRename)
+            MaterialDetails(item, d, colors, onRename)
             return@Column
         }
         d.camera?.let { camera ->
@@ -306,39 +313,13 @@ fun DetailsSheet(
         }
         Group(colors) { if (item.isVideo) VideoGroup(item, d, colors) else ImageGroup(item, d, colors) }
 
-        when {
-            d.location != null -> {
-                Spacer(Modifier.height(10.dp))
-                Group(colors) { LocationGroup(d, d.location, showMaps, colors, onOpenMap) }
-            }
-            else -> {
-                Spacer(Modifier.height(10.dp))
-                Group(colors) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(LumenIcons.Location, null, tint = colors.secondary, modifier = Modifier.size(20.dp))
-                        Spacer(Modifier.width(10.dp))
-                        Text(
-                            stringResource(locationStatusLabel(d.locationStatus)),
-                            color = colors.secondary,
-                            fontSize = 14.sp,
-                            modifier = Modifier.weight(1f),
-                        )
-                        if (d.locationStatus == LocationStatus.PermissionRequired) {
-                            Spacer(Modifier.width(8.dp))
-                            Action(stringResource(R.string.common_allow), colors, onAllowLocation)
-                        }
-                    }
-                }
-            }
-        }
-
         WhatLumenSees(item, colors, onSearch, player)
 
         Spacer(Modifier.height(10.dp))
         Group(colors) { FileGroup(item, d, colors, onRename) }
 
         Spacer(Modifier.height(10.dp))
-        Group(colors) { AllMetadataGroup(item, d.locationStatus, colors) }
+        Group(colors) { AllMetadataGroup(item, d, colors) }
     }
 }
 
@@ -538,10 +519,10 @@ private fun exportSubtitles(context: Context, item: MediaItem, body: String, ext
 
 /** Every tag in the file, folded away until asked for. */
 @Composable
-private fun AllMetadataGroup(item: MediaItem, locationStatus: LocationStatus, colors: SheetColors) {
+private fun AllMetadataGroup(item: MediaItem, d: MediaDetails, colors: SheetColors) {
     val context = LocalContext.current
     var open by remember(item.uri) { mutableStateOf(false) }
-    val tags by key(item.uri, item.modified, open, locationStatus) {
+    val tags by key(item.uri, item.modified, open, d.locationStatus) {
         produceState(emptyList<Pair<String, String>>()) {
             if (open) value = AllMetadata.read(context, item)
         }
@@ -570,6 +551,14 @@ private fun AllMetadataGroup(item: MediaItem, locationStatus: LocationStatus, co
     }
     if (open) {
         Spacer(Modifier.height(8.dp))
+        d.location?.let { location ->
+            val extra = listOfNotNull(
+                formatCoordinates(context, location),
+                d.altitude?.let { "${it.roundToInt()} m" },
+                d.direction?.let { context.getString(R.string.viewer_facing, compass(context, it)) },
+            )
+            Line(extra.joinToString(" · "), colors, secondary = true)
+        }
         if (tags.isEmpty()) Line(stringResource(R.string.viewer_nothing_readable), colors, secondary = true)
         for ((key, value) in tags) {
             val size = if (Lumen.material) 13.sp else 12.sp
@@ -814,49 +803,71 @@ private fun locationStatusLabel(status: LocationStatus): Int = when (status) {
     LocationStatus.Absent -> R.string.viewer_location_absent
     LocationStatus.PermissionRequired -> R.string.viewer_allow_location
     LocationStatus.OriginalUnavailable -> R.string.viewer_location_original_unavailable
+    LocationStatus.IncompleteOriginal -> R.string.viewer_location_incomplete_original
     LocationStatus.ReadFailed -> R.string.viewer_location_read_failed
     LocationStatus.Invalid -> R.string.viewer_location_invalid
 }
 
 @Composable
-private fun photoPlace(location: GeoPoint): String? {
-    val context = LocalContext.current
-    val result by key(location) {
-        produceState<String?>(null) {
-            value = try {
-                PlaceLookup.describe(context, location) ?: context.getString(R.string.viewer_place_unavailable)
-            } catch (error: CancellationException) {
-                throw error
-            } catch (_: Exception) {
-                context.getString(R.string.viewer_place_unavailable)
+private fun LocationCard(
+    details: MediaDetails,
+    online: Boolean,
+    colors: SheetColors,
+    onOpen: (GeoPoint, String) -> Unit,
+    onEnableMaps: () -> Unit,
+    onAllowLocation: () -> Unit,
+    onOpenLocationDocument: (() -> Unit)?,
+) {
+    val point = details.location
+    Group(colors) {
+        if (point == null) {
+            Title(LumenIcons.Location, stringResource(locationStatusLabel(details.locationStatus)), colors) {
+                if (details.locationStatus == LocationStatus.PermissionRequired) {
+                    Action(stringResource(R.string.common_allow), colors, onAllowLocation)
+                }
+            }
+            if (details.locationStatus == LocationStatus.IncompleteOriginal && onOpenLocationDocument != null) {
+                Spacer(Modifier.height(6.dp))
+                Action(stringResource(R.string.viewer_open_location_document), colors, onOpenLocationDocument)
+            }
+            return@Group
+        }
+
+        val context = LocalContext.current
+        val locale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]
+        val place by key(point, locale) {
+            produceState<PlaceLabel?>(null) {
+                value = try {
+                    val label = PlaceLookup.label(context, point)
+                    logLocationStage(context, if (label == null) "place=unmatched" else "place=resolved")
+                    label ?: PlaceLabel(context.getString(R.string.viewer_shooting_location), context.getString(R.string.viewer_place_unavailable))
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (_: Exception) {
+                    logLocationStage(context, "place=failed")
+                    PlaceLabel(context.getString(R.string.viewer_shooting_location), context.getString(R.string.viewer_place_unavailable))
+                }
             }
         }
+        val title = place?.title ?: stringResource(R.string.viewer_shooting_location)
+        val locationLabel = stringResource(R.string.viewer_shooting_location)
+        if (title != locationLabel) {
+            Text(locationLabel, color = colors.secondary, fontSize = 12.sp)
+            Spacer(Modifier.height(4.dp))
+        }
+        Title(LumenIcons.Location, title, colors)
+        place?.subtitle?.let {
+            Text(it, color = colors.secondary, fontSize = 14.sp, modifier = Modifier.padding(start = 30.dp, top = 2.dp))
+        }
+        Spacer(Modifier.height(10.dp))
+        MapPreview(point, online, onOpen = { onOpen(point, title) },
+            modifier = Modifier.fillMaxWidth().height(132.dp).clip(RoundedCornerShape(14.dp)))
+        Row(Modifier.fillMaxWidth().padding(top = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+            Action(stringResource(R.string.viewer_open_photo_map), colors) { onOpen(point, title) }
+            Spacer(Modifier.weight(1f))
+            if (!online) Action(stringResource(R.string.viewer_enable_detailed_map), colors, onEnableMaps)
+        }
     }
-    return result
-}
-
-@Composable
-private fun LocationGroup(d: MediaDetails, location: GeoPoint, showMaps: Boolean, colors: SheetColors, onOpenMap: (GeoPoint) -> Unit) {
-    val context = LocalContext.current
-    val place = photoPlace(location)
-    if (showMaps) {
-        MapPreview(
-            location,
-            onOpen = { onOpenMap(location) },
-            modifier = Modifier.fillMaxWidth().height(160.dp).clip(RoundedCornerShape(14.dp)),
-        )
-        Spacer(Modifier.height(12.dp))
-        Title(LumenIcons.Location, place ?: stringResource(R.string.viewer_location), colors)
-    } else {
-        Title(LumenIcons.Location, place ?: stringResource(R.string.viewer_location), colors) { Action(stringResource(R.string.viewer_open_in_maps), colors) { onOpenMap(location) } }
-    }
-    Spacer(Modifier.height(2.dp))
-    val extra = listOfNotNull(
-        formatCoordinates(context, location),
-        d.altitude?.let { "${it.roundToInt()} m" },
-        d.direction?.let { context.getString(R.string.viewer_facing, compass(context, it)) },
-    )
-    Text(extra.joinToString("  ·  "), color = colors.secondary, fontSize = 13.sp, modifier = Modifier.padding(start = 30.dp))
 }
 
 private fun compass(context: Context, degrees: Double): String {
@@ -1009,9 +1020,6 @@ private fun MaterialDetails(
     item: MediaItem,
     d: MediaDetails,
     colors: SheetColors,
-    showMaps: Boolean,
-    onOpenMap: (GeoPoint) -> Unit,
-    onAllowLocation: () -> Unit,
     onRename: (MediaItem) -> Unit,
 ) {
     val context = LocalContext.current
@@ -1092,44 +1100,9 @@ private fun MaterialDetails(
             )
         }
 
-        // Where: the place's name, the spot, and a map of it when maps are on.
-        val location = d.location
-        if (location != null) {
-            val place = photoPlace(location)
-            val extra = listOfNotNull(
-                formatCoordinates(context, location),
-                d.altitude?.let { "${it.roundToInt()} m" },
-                d.direction?.let { context.getString(R.string.viewer_facing, compass(context, it)) },
-            )
-            DetailRow(
-                LumenIcons.Location,
-                place ?: stringResource(R.string.viewer_location),
-                colors,
-                supporting = listOf(extra.joinToString("  ·  ")),
-                trailing = if (showMaps) null else ({ Action(stringResource(R.string.viewer_open_in_maps), colors) { onOpenMap(location) } }),
-                below = if (showMaps) {
-                    {
-                        Spacer(Modifier.height(12.dp))
-                        MapPreview(location, onOpen = { onOpenMap(location) }, modifier = Modifier.fillMaxWidth().height(168.dp).clip(RoundedCornerShape(18.dp)))
-                    }
-                } else {
-                    null
-                },
-            )
-        } else {
-            DetailRow(
-                LumenIcons.Location,
-                stringResource(locationStatusLabel(d.locationStatus)),
-                colors,
-                trailing = if (d.locationStatus == LocationStatus.PermissionRequired) {
-                    { Action(stringResource(R.string.common_allow), colors, onAllowLocation) }
-                } else null,
-            )
-        }
-
         // Every tag in the file, folded away until asked for.
         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).background(colors.group).padding(horizontal = 16.dp, vertical = 16.dp)) {
-            AllMetadataGroup(item, d.locationStatus, colors)
+            AllMetadataGroup(item, d, colors)
         }
     }
 }
