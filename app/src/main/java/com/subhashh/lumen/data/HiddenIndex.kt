@@ -4,6 +4,9 @@ import android.content.Context
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption.ATOMIC_MOVE
+import java.nio.file.StandardCopyOption.REPLACE_EXISTING
 
 /**
  * The last Hidden scan, saved so Hidden opens with its folders already there while a fresh scan
@@ -44,9 +47,14 @@ object HiddenIndex {
                 "${item.uri.path}\t${item.mimeType}\t${item.takenAt}\t${item.width}\t${item.height}\t${item.durationMs}"
             }
             // Write then rename, so a crash mid-write never leaves half an index.
-            val temp = File(context.noBackupFilesDir, "hidden_index.tmp")
-            temp.writeText(text)
-            temp.renameTo(file(context))
+            val index = file(context).toPath()
+            val temp = Files.createTempFile(index.parent, "hidden-index-", ".tmp")
+            try {
+                Files.write(temp, text.toByteArray(Charsets.UTF_8))
+                Files.move(temp, index, ATOMIC_MOVE, REPLACE_EXISTING)
+            } finally {
+                Files.deleteIfExists(temp)
+            }
             File(context.noBackupFilesDir, "hidden_index.tsv").delete()
         }
     }

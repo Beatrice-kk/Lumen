@@ -251,7 +251,7 @@ object HiddenMedia {
             takenAt = modified,
             durationMs = durationMs,
             isFavorite = false,
-            relativePath = folder.relativeTo(root).path.let { if (it.isEmpty()) "" else "$it/" },
+            relativePath = folder.relativeTo(root).invariantSeparatorsPath.let { if (it.isEmpty()) "" else "$it/" },
             bucketId = folder.absolutePath.hashCode().toLong(),
             bucketName = folder.name,
             width = width,
