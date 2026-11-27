@@ -7,6 +7,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.exifinterface.media.ExifInterface
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeNotNull
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
@@ -19,12 +20,7 @@ class RecoveredLocationDeviceTest {
     @Test fun restoredRecordsReachOriginalDetailsAndLocalPlaceLookup() = runBlocking<Unit> {
         val exclusions = LumenPrefs(context).exclusions
         val visible = MediaRepository(context).loadLibrary().filterNot { exclusions.covers(it) }
-        val saved = SQLiteDatabase.openDatabase(File(context.noBackupFilesDir, "photo-locations.db").path,
-            null, SQLiteDatabase.OPEN_READONLY).use { db ->
-            db.rawQuery("SELECT uri FROM folder_positions WHERE latitude IS NOT NULL AND longitude IS NOT NULL", null).use {
-                buildSet { while (it.moveToNext()) add(it.getString(0)) }
-            }
-        }
+        val saved = savedFolderPositions()
         assertTrue("Expected a completed authorized folder recovery", saved.isNotEmpty())
         val located = PhotoLocationCache(context).use { it.cached(visible).located }
         val recovered = located.filter { it.item.uri.toString() in saved }
@@ -69,4 +65,54 @@ class RecoveredLocationDeviceTest {
             "checkedOriginalAndDetails=${samples.size} motion=$motionPhotos videos=$videos " +
             "still=${samples.size - motionPhotos - videos} geographicGroups=${groups.size} geoQueryMatched=true")
     }
+
+    @Test fun newCapturesAppearWithoutManualRecovery() = runBlocking<Unit> {
+        val takenAfter = InstrumentationRegistry.getArguments().getString("takenAfter")?.toLongOrNull()
+        assumeNotNull(takenAfter)
+        val cutoff = checkNotNull(takenAfter)
+        val saved = savedFolderPositions()
+        val folders = LocationFolder.granted(context)
+        val exclusions = LumenPrefs(context).exclusions
+        val recent = MediaRepository(context).loadLibrary().filter { item ->
+            !item.isVideo && item.takenAt > cutoff && !exclusions.covers(item) &&
+                folders.any { it.includes(item.relativePath) }
+        }
+        var motion = 0
+        var still = 0
+        var sourceGps = 0
+        var restored = 0
+        val checked = mutableListOf<LocatedMedia>()
+        PhotoLocationCache(context).use { cache ->
+            for (item in recent) {
+                val exif = folders.firstNotNullOfOrNull { folder ->
+                    folder.document(item.relativePath, item.name)?.let { uri ->
+                        runCatching { openExif(context, uri) }.getOrNull()
+                    }
+                } ?: continue
+                val point = exif.readLocation().point ?: continue
+                sourceGps++
+                if (item.uri.toString() !in saved || cache.cachedPosition(item) != point ||
+                    MediaDetailsLoader.load(context, item).location != point) continue
+                restored++
+                if (MotionPhotos.canPlayJpeg(exif.getAttribute(ExifInterface.TAG_XMP))) motion++ else still++
+                checked += LocatedMedia(item, point)
+            }
+        }
+        val groups = PlaceLookup.groupChineseMedia(context, checked)
+        val geoMatches = groups.sumOf { group ->
+            val query = group.name.city.ifEmpty { group.name.province }
+            if (query.isNotEmpty() && group.name.matchesPlaceQuery(query)) group.photos.size else 0
+        }
+        Log.i("LumenNewCapture", "recent=${recent.size} sourceGps=$sourceGps restored=$restored motion=$motion still=$still geoMatches=$geoMatches")
+        assertTrue("Expected newly captured Motion Photo and still with device-local GPS and cached details", motion > 0 && still > 0)
+        assertTrue("Expected newly captured photos in local geographic search", geoMatches == restored)
+    }
+
+    private fun savedFolderPositions(): Set<String> =
+        SQLiteDatabase.openDatabase(File(context.noBackupFilesDir, "photo-locations.db").path,
+            null, SQLiteDatabase.OPEN_READONLY).use { db ->
+            db.rawQuery("SELECT uri FROM folder_positions WHERE latitude IS NOT NULL AND longitude IS NOT NULL", null).use {
+                buildSet { while (it.moveToNext()) add(it.getString(0)) }
+            }
+        }
 }
