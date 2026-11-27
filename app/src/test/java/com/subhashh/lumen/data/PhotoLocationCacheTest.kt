@@ -8,6 +8,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -128,6 +129,34 @@ class PhotoLocationCacheTest {
             assertEquals(1, cache.recoverFolders(listOf(first)) {}.existing)
             assertEquals(1, cache.recoverFolders(listOf(first), incremental = true) {}.candidates)
             assertEquals(GeoPoint(0.0, 0.0), cache.cachedPosition(first))
+        }
+    }
+
+    @Test fun clearingFolderRecoveryPreservesOrdinaryLocationsAndRequiresAnExplicitRestart() = runBlocking<Unit> {
+        val tree = DocumentsContract.buildTreeDocumentUri("com.android.externalstorage.documents", "primary:DCIM/Test")
+        val folders = listOf(checkNotNull(LocationFolder.fromUri(tree)))
+        PhotoLocationCache(context, { true }, { "volume" }, folderGrants = { folders }) {
+            MediaLocation.fromCoordinates(0.0, 0.0)
+        }.use { cache ->
+            cache.scan(listOf(first)) { _, _ -> }
+            cache.recoverFolders(listOf(first)) {}
+            cache.writableDatabase.execSQL(
+                "INSERT INTO folder_positions VALUES (?, ?, ?, ?, ?, ?, ?)",
+                arrayOf<Any>(second.uri.toString(), "volume", second.modified, second.size, -30.0, -70.0, tree.toString()),
+            )
+            assertEquals(GeoPoint(-30.0, -70.0), cache.cachedPosition(second))
+            assertEquals(1, cache.recoverFolders(listOf(first), incremental = true) {}.candidates)
+            val changes = cache.folderChanges.value
+            cache.clearFolderRecovery()
+            assertEquals(changes + 1, cache.folderChanges.value)
+            assertNull(cache.recoveryReport.value)
+        }
+        PhotoLocationCache(context, { true }, { "volume" }, folderGrants = { folders }).use { cache ->
+            assertEquals(GeoPoint(0.0, 0.0), cache.cachedPosition(first))
+            assertNull(cache.cachedPosition(second))
+            assertEquals(0, cache.recoverFolders(listOf(first), incremental = true) {}.candidates)
+            assertEquals(1, cache.recoverFolders(listOf(first)) {}.existing)
+            assertEquals(1, cache.recoverFolders(listOf(first), incremental = true) {}.candidates)
         }
     }
 

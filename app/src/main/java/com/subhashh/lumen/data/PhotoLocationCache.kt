@@ -201,6 +201,17 @@ internal class PhotoLocationCache(
 
     private enum class RecoveryResult { Existing, Recovered, Absent, Incomplete, Denied, Unmatched, Failed }
 
+    suspend fun clearFolderRecovery() = withContext(Dispatchers.IO) {
+        write.withLock {
+            transaction {
+                delete("folder_positions", null, null)
+                delete("scanned_location_folders", null, null)
+            }
+            lastRecovery.value = null
+            recoveryChanges.update { it + 1 }
+        }
+    }
+
     private fun documentRevision(uri: Uri): Pair<Long, Long>? = context.contentResolver.query(
         uri, arrayOf(Document.COLUMN_SIZE, Document.COLUMN_LAST_MODIFIED), null, null, null,
     )?.use {

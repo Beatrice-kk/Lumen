@@ -1174,6 +1174,10 @@
     <string name="places_authorize_folder">Authorize camera folder</string>
     <string name="places_folder_unsupported">Choose a folder on the device’s internal storage or SD card.</string>
     <string name="places_recover_start">Start recovery</string>
+    <string name="places_clear_recovery">Clear recovered locations</string>
+    <string name="places_clear_recovery_description">Delete the location cache created by folder recovery on this device. Folder access and original photos stay available. To restore these locations, start recovery again.</string>
+    <string name="places_clear_recovery_confirm">Clear locations</string>
+    <string name="places_clear_recovery_failed">Could not clear recovered locations. Try again.</string>
     <string name="places_recover_progress">%1$d / %2$d checked · %3$d recovered</string>
     <string name="places_recover_report">Cached: %1$d\nNo GPS: %2$d\nIncomplete GPS: %3$d\nPermission denied: %4$d\nCould not match: %5$d\nRead failed: %6$d</string>
     <string name="places_scan">Scan photo locations</string>

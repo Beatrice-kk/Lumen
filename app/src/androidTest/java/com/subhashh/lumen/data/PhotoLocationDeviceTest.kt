@@ -152,9 +152,18 @@ class PhotoLocationDeviceTest {
                 effectiveFolders = emptyList()
                 assertTrue(cache.cached(visible).located.isEmpty())
                 assertEquals(0, cache.recoverFolders(visible, incremental = true) {}.candidates)
+                effectiveFolders = folders
+                assertEquals(partial.recovered + resumed.recovered, cache.cached(visible).located.size)
+                val startAgain = cache.cached(visible).located.first().item
+                cache.clearFolderRecovery()
+                assertTrue(cache.cached(visible).located.isEmpty())
+                assertNull(cache.cachedPosition(startAgain))
+                assertEquals(0, cache.recoverFolders(listOf(startAgain), incremental = true) {}.candidates)
+                assertEquals(folders, LocationFolder.granted(context))
+                assertEquals(1, cache.recoverFolders(listOf(startAgain)) {}.recovered)
                 android.util.Log.i("LumenRecoveryLifecycle", "cancelledAfter=${partial.processed} " +
                     "committed=${partial.recovered} resumed=${resumed.processed} reused=${resumed.existing} " +
-                    "newLocations=${resumed.recovered} unavailableGrantFiltersCache=true")
+                    "newLocations=${resumed.recovered} unavailableGrantFiltersCache=true clearedAndRestarted=true")
             }
         } finally {
             temp.deleteRecursively()

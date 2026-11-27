@@ -869,6 +869,10 @@
     <string name="places_authorize_folder">授权相机文件夹</string>
     <string name="places_folder_unsupported">请选择内部存储或 SD 卡上的相机子文件夹。</string>
     <string name="places_recover_start">开始恢复</string>
+    <string name="places_clear_recovery">清除已恢复的位置</string>
+    <string name="places_clear_recovery_description">删除本机通过文件夹恢复的位置缓存。相册原件和文件夹授权会保留。需要这些位置时，可以重新开始恢复。</string>
+    <string name="places_clear_recovery_confirm">清除位置</string>
+    <string name="places_clear_recovery_failed">无法清除已恢复的位置，请重试。</string>
     <string name="places_recover_progress">已检查 %1$d / %2$d · 新恢复 %3$d</string>
     <string name="places_recover_report">已有缓存：%1$d\n无 GPS：%2$d\nGPS 不完整：%3$d\n权限不足：%4$d\n无法匹配：%5$d\n读取失败：%6$d</string>
     <string name="places_scan">扫描拍摄位置</string>

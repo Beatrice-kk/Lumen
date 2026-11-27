@@ -37,6 +37,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -72,6 +73,7 @@ import com.subhashh.lumen.ui.theme.LocalDarkTheme
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.maplibre.android.MapLibre
 import org.maplibre.android.camera.CameraPosition
@@ -102,7 +104,11 @@ internal fun PhotoPlacesScreen(
     var folderRevision by remember { mutableIntStateOf(0) }
     var addedFolder by remember { mutableStateOf(false) }
     var manageFolders by remember { mutableStateOf(false) }
+    var confirmClear by remember { mutableStateOf(false) }
+    var clearing by remember { mutableStateOf(false) }
+    var clearFailed by remember { mutableStateOf(false) }
     var folderError by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
     LifecycleResumeEffect(Unit) {
         foreground = true
         allowed = hasMediaLocationPermission(context)
@@ -147,6 +153,9 @@ internal fun PhotoPlacesScreen(
                     Button(onClick = { permission.launch(Manifest.permission.ACCESS_MEDIA_LOCATION) }) {
                         Text(stringResource(R.string.common_allow))
                     }
+                    TextButton(onClick = { manageFolders = true }) {
+                        Text(stringResource(R.string.places_recover))
+                    }
                 }
             } else {
                 CircularProgressIndicator(Modifier.padding(24.dp))
@@ -172,10 +181,49 @@ internal fun PhotoPlacesScreen(
                         }) { Text(stringResource(R.string.common_remove)) }
                     }
                 }
+                TextButton(onClick = {
+                    manageFolders = false
+                    clearFailed = false
+                    confirmClear = true
+                }) { Text(stringResource(R.string.places_clear_recovery)) }
             }
         },
         confirmButton = { TextButton(onClick = addFolder) { Text(stringResource(R.string.places_authorize_folder)) } },
         dismissButton = { TextButton(onClick = { manageFolders = false }) { Text(stringResource(R.string.common_cancel)) } },
+    )
+    if (confirmClear) AlertDialog(
+        onDismissRequest = { if (!clearing) confirmClear = false },
+        title = { Text(stringResource(R.string.places_clear_recovery)) },
+        text = {
+            Column {
+                Text(stringResource(R.string.places_clear_recovery_description))
+                if (clearFailed) Text(stringResource(R.string.places_clear_recovery_failed))
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = !clearing, onClick = {
+                clearing = true
+                clearFailed = false
+                scope.launch {
+                    try {
+                        cache.clearFolderRecovery()
+                        folderRevision++
+                        confirmClear = false
+                    } catch (error: CancellationException) {
+                        throw error
+                    } catch (_: android.database.sqlite.SQLiteException) {
+                        clearFailed = true
+                    } finally {
+                        clearing = false
+                    }
+                }
+            }) { Text(stringResource(R.string.places_clear_recovery_confirm)) }
+        },
+        dismissButton = {
+            TextButton(enabled = !clearing, onClick = { confirmClear = false }) {
+                Text(stringResource(R.string.common_cancel))
+            }
+        },
     )
 }
 
