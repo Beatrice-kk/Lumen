@@ -53,6 +53,9 @@ internal fun MainState.collectionPages(
     onAlbumColumns: (Int) -> Unit,
     openHidden: () -> Unit,
     openCollectionFromCard: (String) -> Unit,
+    galleryAlbumsPage: @Composable (Modifier) -> Unit,
+    appFolders: List<MediaCollection>,
+
 ): CollectionPages {
     // Collections and People: also drawn under an album or person while its cover flies.
     val peoplePage: @Composable (Modifier) -> Unit = { pageModifier ->
@@ -107,17 +110,20 @@ internal fun MainState.collectionPages(
     // once the page is up; a kind with matches gets a card (and a page of its own), showing the
     // newest of its strongest matches. Nothing without a Smart Search model.
     val material = com.subhashh.lumen.ui.theme.Lumen.material
+    val gallery = com.subhashh.lumen.ui.theme.Lumen.flyme && pick == null
+    val index by com.subhashh.lumen.ai.SmartIndex.progress.collectAsState()
+    val indexComplete = index?.takeIf { it.indexed >= it.total }
     val downloads by com.subhashh.lumen.ai.ModelDownloads.state.collectAsState()
     val byId = androidx.compose.runtime.remember(library) { library.orEmpty().associateBy { it.id } }
     // Searched again when photos come or go (or the model does), not when one is merely changed
     // (a favourite, an edit): the ids are the same set then.
     val ids: Set<Long> = byId.keys
-    val hits by produceState(emptyMap<String, List<Pair<Long, Float>>>(), material, downloads, ids) {
+    val hits by produceState(emptyMap<String, List<Pair<Long, Float>>>(), material, gallery, downloads, ids, indexComplete) {
         // Nothing to show until found again (and nothing at all once the model is gone).
         value = emptyMap()
-        if (!material || ids.isEmpty() || com.subhashh.lumen.ai.ModelDownloads.installed(context) == null) return@produceState
+        if ((!material && !gallery) || ids.isEmpty() || com.subhashh.lumen.ai.ModelDownloads.installed(context) == null) return@produceState
         val found = LinkedHashMap<String, List<Pair<Long, Float>>>()
-        for ((_, query) in com.subhashh.lumen.ui.collections.DocumentKinds) {
+        for ((_, query) in if (gallery) galleryKinds.distinctBy { it.second } else com.subhashh.lumen.ui.collections.DocumentKinds) {
             val matches = com.subhashh.lumen.ai.SmartSearch.search(context, query)?.hits.orEmpty().filter { it.mediaId in ids }
             if (matches.isEmpty()) continue
             found[query] = matches.map { it.mediaId to it.score }
@@ -140,7 +146,8 @@ internal fun MainState.collectionPages(
         }
     }
     val collectionsPage: @Composable (Modifier) -> Unit = { pageModifier ->
-        if (material) com.subhashh.lumen.ui.collections.MaterialCollectionsScreen(
+        if (gallery && openCollection !in listOf(AllFolders, AppFolders)) galleryAlbumsPage(pageModifier)
+        else if (material) com.subhashh.lumen.ui.collections.MaterialCollectionsScreen(
             columns = albumColumns,
             onColumnsChange = onAlbumColumns,
             selection = albumSelection,
@@ -160,15 +167,15 @@ internal fun MainState.collectionPages(
                 if (key == CollectionKeys.Hidden) openHidden() else openCollectionFromCard(key)
             },
         ) else CollectionsScreen(
-            title = albumSelection?.let { albumSelectionTitle(it.size, folders = false) } ?: stringResource(R.string.main_collections),
+            title = albumSelection?.let { albumSelectionTitle(it.size, folders = false) } ?: stringResource(if (openCollection == AppFolders) R.string.phase4_app_albums else R.string.main_collections),
             columns = albumColumns,
             onColumnsChange = onAlbumColumns,
             selection = albumSelection,
             onSelectionChange = { if (pick == null) albumSelection = it },
-            utilities = utilities,
+            utilities = if (gallery) emptyList() else utilities,
             hiddenLockSet = lockSet,
-            folders = folders,
-            people = people,
+            folders = if (openCollection == AppFolders) appFolders else folders,
+            people = if (gallery) emptyList() else people,
             gridState = collectionsGrid,
             contentPadding = PaddingValues(top = statusTop + 16.dp, bottom = navBottom + 96.dp),
             coverTransition = coverTransition,

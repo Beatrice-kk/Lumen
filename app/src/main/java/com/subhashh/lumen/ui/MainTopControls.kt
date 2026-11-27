@@ -471,6 +471,8 @@ internal fun BoxScope.MainTopControls(
                         CollectionKeys.hiddenFolderId(openCollection.orEmpty()) != null -> openCollection = CollectionKeys.Hidden
                         openCollection == CollectionKeys.PlacePhotos && placeTitle == null -> closeCollection(CollectionKeys.Places)
                         CollectionKeys.personId(openCollection) != null && personFromPeople -> closeCollection(CollectionKeys.People)
+                        gallery && CollectionKeys.isFolder(openCollection) -> closeCollection(albumParent)
+                        gallery && CollectionKeys.documentQuery(openCollection) != null && !searchAlbumReturn -> closeCollection(ThingGroups)
                         else -> closeCollection(null)
                     }
                 },

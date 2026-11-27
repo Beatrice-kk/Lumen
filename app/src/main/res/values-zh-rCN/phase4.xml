@@ -16,4 +16,24 @@
     <string name="phase4_more_places">%1$s 等 %2$d 处</string>
     <string name="phase4_map">查看地图</string>
     <string name="phase4_motion">动态照片</string>
+    <string name="phase4_all_photos">所有照片</string>
+    <string name="phase4_camera">相机</string>
+    <string name="phase4_recordings">屏幕录制</string>
+    <string name="phase4_my_albums">我的相册</string>
+    <string name="phase4_app_albums">应用相册</string>
+    <string name="phase4_classes">智能分类</string>
+    <string name="phase4_things">事物</string>
+    <string name="phase4_more">更多</string>
+    <string name="phase4_food">美食</string>
+    <string name="phase4_animals">动物</string>
+    <string name="phase4_plants">植物</string>
+    <string name="phase4_landscapes">风景</string>
+    <string name="phase4_buildings">建筑</string>
+    <string name="phase4_vehicles">交通工具</string>
+    <string name="phase4_documents">文档</string>
+    <string name="phase4_ids">证件</string>
+    <string name="phase4_things_empty">暂无可展示的已索引分类。</string>
+    <string name="phase4_motion_loading">正在查找动态照片…</string>
+    <string name="phase4_campus">校园</string>
+    <string name="phase4_pets">宠物</string>
 </resources>

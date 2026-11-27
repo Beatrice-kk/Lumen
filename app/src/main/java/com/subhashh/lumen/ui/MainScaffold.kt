@@ -49,6 +49,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
+import androidx.compose.ui.res.stringResource
 import com.subhashh.lumen.R
 import com.subhashh.lumen.data.AlbumSettings
 import com.subhashh.lumen.data.CollectionKeys
@@ -290,6 +291,30 @@ private fun MainState.Scaffold(
             .let { if (gallery) LibrarySort.Date.apply(it, true) else sort.apply(it, sortDescending) }
     }
     val administrativeMedia = cachedAdministrativePhotos(library, gallery || searching)
+    val cities by produceState(emptyList<GalleryPlace>(), administrativeMedia) {
+        value = withContext(Dispatchers.Default) { cityGroups(administrativeMedia) }
+    }
+    val appFolders = remember(folders, albumSettings.created) {
+        val managed = albumSettings.created.toSet()
+        folders.filter { it.isAppAlbum(managed) }
+    }
+    val ordinaryFolders = remember(folders, appFolders) {
+        val appKeys = appFolders.mapTo(HashSet()) { it.key }
+        folders.filterNot { it.key in appKeys }
+    }
+    val cameraItems = remember(library, gallery) { if (gallery) library.orEmpty().asReversed().filter { it.isGalleryCamera() } else emptyList() }
+    val recordings = remember(library, gallery) { if (gallery) library.orEmpty().asReversed().filter { it.isScreenRecording() } else emptyList() }
+    var motionScanRequested by remember { androidx.compose.runtime.mutableStateOf(false) }
+    LaunchedEffect(openCollection, gallery) {
+        if (gallery && openCollection == MotionAlbum) motionScanRequested = true
+    }
+    LaunchedEffect(library, motionScanRequested) {
+        motionItems = null
+        if (!motionScanRequested) return@LaunchedEffect
+        motionItems = withContext(Dispatchers.IO) {
+            library.orEmpty().asReversed().filter { com.subhashh.lumen.data.MotionPhotos.canPlay(context, it) }
+        }
+    }
     val timelinePlaces = timelinePlaces(administrativeMedia, libraryItems, gallery)
     val search = searchResults(library, folders, people, allPeople, administrativeMedia)
     val searchSections = search.searchSections
@@ -308,6 +333,9 @@ private fun MainState.Scaffold(
     val itemsOf = { key: String ->
         when (key) {
             CollectionKeys.Library -> if (gallery && openCollection == CollectionKeys.Library) library.orEmpty().asReversed() else libraryItems
+            CameraAlbum -> cameraItems
+            RecordingsAlbum -> recordings
+            MotionAlbum -> motionItems.orEmpty()
             CollectionKeys.PlacePhotos -> if (com.subhashh.lumen.data.hasMediaLocationPermission(context)) {
                 sort.apply(library.orEmpty().filter { placeMembers[it.uri] == it.modified }, sortDescending)
             } else emptyList()
@@ -342,7 +370,7 @@ private fun MainState.Scaffold(
         GridSections.of(context, libraryItems, if (gallery) SectionMode.Days else gridSectionMode)
     }
     /** The open album's photos and their headers, shared by its grid and the viewer's close flight. */
-    val openItems = remember(documentItems, openCollection, library, trash, hidden, hiddenUnlocked, sort, sortDescending, allPeople, personFilter, personSort, personSortDescending, placeMembers) {
+    val openItems = remember(documentItems, motionItems, openCollection, library, trash, hidden, hiddenUnlocked, sort, sortDescending, allPeople, personFilter, personSort, personSortDescending, placeMembers) {
         openCollection?.takeIf { it != CollectionKeys.Hidden }?.let(itemsOf)
     }
     val collectionSections = remember(openItems, gridSectionMode, openCollection) {
@@ -360,6 +388,7 @@ private fun MainState.Scaffold(
     val heroRect = { androidx.compose.ui.geometry.Rect(0f, 0f, screenSize.width.toFloat(), screenSize.height * HeroShare) }
     /** Opens [key], growing its cover out of its card when it has one on screen. */
     val openCollectionFromCard: (key: String) -> Unit = open@{ key ->
+        albumParent = openCollection?.takeIf { it in setOf(AllFolders, AppFolders) }
         if (key == CollectionKeys.Places) {
             placeCamera = null
             placeMembers = emptyMap()
@@ -410,6 +439,10 @@ private fun MainState.Scaffold(
         }
         val cover = heroWithLabel(openCollection) ?: run {
             openCollection = target
+            if (target == null && searchAlbumReturn) {
+                searching = true
+                searchAlbumReturn = false
+            }
             return@close
         }
         coverOpening = true
@@ -481,6 +514,8 @@ private fun MainState.Scaffold(
     val collectionParent = { key: String? ->
         when {
             key == CollectionKeys.PlacePhotos && placeTitle == null -> CollectionKeys.Places
+            CollectionKeys.documentQuery(key) != null && gallery -> ThingGroups.takeUnless { searchAlbumReturn }
+            gallery && CollectionKeys.isFolder(key) -> albumParent
             CollectionKeys.hiddenFolderId(key.orEmpty()) != null -> CollectionKeys.Hidden
             CollectionKeys.personId(key) != null && personFromPeople -> CollectionKeys.People
             else -> null
@@ -537,19 +572,19 @@ private fun MainState.Scaffold(
         tab == LumenTab.Library && openCollection == null && zoomLevel == ZoomLevel.All -> CollectionKeys.Library
         tab == LumenTab.Library && openCollection == null -> null
         // Hidden's top level is a list of folders, not photos.
-        openCollection == CollectionKeys.Hidden || openCollection == CollectionKeys.Places -> null
+        openCollection in setOf(CollectionKeys.Hidden, CollectionKeys.Places, AllFolders, AppFolders, ThingGroups) -> null
         else -> openCollection
     }
     val selectableItems = selectableKey?.let(itemsOf).orEmpty()
     // Which album list is on screen, if any: Collections' albums or Hidden's folders.
     val albumScope = when {
         searching || settingsPage != null -> null
-        tab == LumenTab.Collections && openCollection == null -> AlbumsScope
+        tab == LumenTab.Collections && ((!gallery && openCollection == null) || openCollection in setOf(AllFolders, AppFolders)) -> AlbumsScope
         openCollection == CollectionKeys.Hidden && hiddenUnlocked -> CollectionKeys.Hidden
         else -> null
     }
     val albumKeys = when (albumScope) {
-        AlbumsScope -> folders.map { it.key }
+        AlbumsScope -> (if (openCollection == AppFolders) appFolders else folders).map { it.key }
         CollectionKeys.Hidden -> hiddenFolderList.orEmpty().map { it.collection.key }
         else -> emptyList()
     }
@@ -658,7 +693,26 @@ private fun MainState.Scaffold(
         index >= 0
     }
 
-    val collectionPages = collectionPages(pick, library, utilities, folders, people, allPeople, statusTop, navBottom, collectionsGrid, peopleGrid, coverTransition, personOf, onAlbumColumns, openHidden, openCollectionFromCard)
+    val galleryAlbumsState = rememberLazyListState()
+    val galleryAlbumsPage: @Composable (Modifier) -> Unit = { pageModifier ->
+        GalleryAlbums(
+            all = MediaCollection(CollectionKeys.Library, stringResource(R.string.phase4_all_photos),
+                library?.lastOrNull { !it.isVideo } ?: library?.lastOrNull(), library.orEmpty().size),
+            utilities = utilities,
+            camera = MediaCollection(CameraAlbum, stringResource(R.string.phase4_camera), cameraItems.firstOrNull(), cameraItems.size),
+            recordings = MediaCollection(RecordingsAlbum, stringResource(R.string.phase4_recordings), recordings.firstOrNull(), recordings.size),
+            folders = ordinaryFolders, apps = appFolders, people = people, places = cities,
+            things = documentItems, motionCount = motionItems?.size, lockSet = lockSet, state = galleryAlbumsState,
+            contentPadding = gridPadding, modifier = pageModifier,
+            onOpen = { key ->
+                personFromPeople = false
+                if (key == CollectionKeys.Hidden) openHidden() else openCollectionFromCard(key)
+            },
+        )
+    }
+    val collectionPages = collectionPages(pick, library, utilities, folders, people, allPeople, statusTop, navBottom,
+        collectionsGrid, peopleGrid, coverTransition, personOf, onAlbumColumns, openHidden, openCollectionFromCard,
+        galleryAlbumsPage, appFolders)
     val peoplePage = collectionPages.peoplePage
     val collectionsPage = collectionPages.collectionsPage
     Box(Modifier.fillMaxSize().onSizeChanged { screenSize = it }) {

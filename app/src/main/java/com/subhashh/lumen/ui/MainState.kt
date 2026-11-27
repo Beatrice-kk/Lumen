@@ -81,6 +81,8 @@ internal class MainState(
     /** Collection open inside the Collections tab, if any. */
     var openCollection by openCollectionState
     val photoLocationCache by lazy { com.subhashh.lumen.data.PhotoLocationCache(appContext) }
+    var searchAlbumReturn by mutableStateOf(false)
+    var albumParent by mutableStateOf<String?>(null)
     var placeTitle by mutableStateOf<String?>(null)
     var placeCamera by mutableStateOf<org.maplibre.android.camera.CameraPosition?>(null)
     var placeMembers by mutableStateOf<Map<android.net.Uri, Long>>(emptyMap())
@@ -113,6 +115,7 @@ internal class MainState(
     fun forgetSettingsScroll() = settingsScrolls.clear()
 
     /** Material's Documents: what Smart Search found for each kind (by its query), newest first. */
+    var motionItems by mutableStateOf<List<MediaItem>?>(null)
     var documentItems by mutableStateOf<Map<String, List<MediaItem>>>(emptyMap())
     // A person's Show filter is for this visit: opening another person starts at All again.
     var personFilter by mutableStateOf(LibraryFilter.All)

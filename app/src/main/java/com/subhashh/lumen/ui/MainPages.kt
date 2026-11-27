@@ -417,6 +417,13 @@ internal fun BoxScope.MainPages(
                         }
                     }
                 } }
+                nav.openCollection == ThingGroups -> GalleryThings(
+                    things = documentItems,
+                    contentPadding = PaddingValues(top = statusTop + 70.dp, bottom = navBottom + 20.dp),
+                    onOpen = { openCollection = CollectionKeys.documents(it) },
+                    onSettings = { settingsPage = settingsCategoryPage(SettingsCategory.SmartSearch) },
+                )
+                nav.openCollection in setOf(AllFolders, AppFolders) -> collectionsPage(Modifier)
                 nav.openCollection == CollectionKeys.Hidden -> HiddenScreen(
                     encrypted = encryptHidden,
                     folders = hiddenFolderList,
@@ -472,10 +479,16 @@ internal fun BoxScope.MainPages(
                         LibraryScreen(
                             title = pickTitle(pick, picked.size) ?: selection?.takeIf { !material }?.let { selectionTitle(selectedItems) }
                                 ?: (placeTitle ?: stringResource(R.string.places_photos_here)).takeIf { key == CollectionKeys.PlacePhotos }
-                                ?: stringResource(R.string.phase4_date_all).takeIf { key == CollectionKeys.Library }
+                                ?: when (key) {
+                                    CollectionKeys.Library -> stringResource(R.string.phase4_all_photos)
+                                    CameraAlbum -> stringResource(R.string.phase4_camera)
+                                    RecordingsAlbum -> stringResource(R.string.phase4_recordings)
+                                    MotionAlbum -> stringResource(R.string.phase4_motion)
+                                    else -> null
+                                }
                                 ?: personOf(key)?.let { it.name ?: stringResource(R.string.main_add_name) }
                                 ?: CollectionKeys.documentQuery(key)?.let { query ->
-                                    com.subhashh.lumen.ui.collections.DocumentKinds.firstOrNull { it.second == query }?.let { stringResource(it.first) }
+                                    (if (gallery) galleryKinds else com.subhashh.lumen.ui.collections.DocumentKinds).firstOrNull { it.second == query }?.let { stringResource(it.first) }
                                 }
                                 ?: (utilities + folders).firstOrNull { it.key == key }?.title
                                 ?: hiddenFolderList?.firstOrNull { it.collection.key == key }?.collection?.title.orEmpty(),
@@ -513,7 +526,11 @@ internal fun BoxScope.MainPages(
                             heroHeight = heroHeight,
                             modifier = Modifier.coverPage(coverTransition),
                             emptyText = stringResource(
-                                if (key.startsWith("empty:")) R.string.main_album_empty_hint else R.string.main_no_photos_or_videos,
+                                when {
+                                    key.startsWith("empty:") -> R.string.main_album_empty_hint
+                                    key == MotionAlbum && motionItems == null -> R.string.phase4_motion_loading
+                                    else -> R.string.main_no_photos_or_videos
+                                },
                             ),
                             transition = transition,
                             onOpen = { index -> openViewer(key, index) },

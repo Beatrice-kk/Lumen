@@ -16,4 +16,24 @@
     <string name="phase4_more_places">%1$s +%2$d</string>
     <string name="phase4_map">Open map</string>
     <string name="phase4_motion">Motion photos</string>
+    <string name="phase4_all_photos">All photos</string>
+    <string name="phase4_camera">Camera</string>
+    <string name="phase4_recordings">Screen recordings</string>
+    <string name="phase4_my_albums">My albums</string>
+    <string name="phase4_app_albums">App albums</string>
+    <string name="phase4_classes">Smart categories</string>
+    <string name="phase4_things">Things</string>
+    <string name="phase4_more">More</string>
+    <string name="phase4_food">Food</string>
+    <string name="phase4_animals">Animals</string>
+    <string name="phase4_plants">Plants</string>
+    <string name="phase4_landscapes">Landscapes</string>
+    <string name="phase4_buildings">Buildings</string>
+    <string name="phase4_vehicles">Vehicles</string>
+    <string name="phase4_documents">Documents</string>
+    <string name="phase4_ids">Identity documents</string>
+    <string name="phase4_things_empty">No indexed categories to show yet.</string>
+    <string name="phase4_motion_loading">Finding motion photos…</string>
+    <string name="phase4_campus">Campus</string>
+    <string name="phase4_pets">Pets</string>
 </resources>
