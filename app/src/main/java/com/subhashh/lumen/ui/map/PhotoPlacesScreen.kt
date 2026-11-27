@@ -62,7 +62,6 @@ import com.subhashh.lumen.data.GeoPoint
 import com.subhashh.lumen.data.GridThumbnail
 import com.subhashh.lumen.data.LocatedMedia
 import com.subhashh.lumen.data.LocationFolder
-import com.subhashh.lumen.data.LocationRecoveryReport
 import com.subhashh.lumen.data.MediaItem
 import com.subhashh.lumen.data.PhotoLocationCache
 import com.subhashh.lumen.data.PhotoLocationSnapshot
@@ -197,7 +196,7 @@ private fun PlacesContent(
     var request by remember { mutableIntStateOf(0) }
     var scanning by remember { mutableStateOf<Pair<Int, Int>?>(null) }
     var failed by remember { mutableStateOf(false) }
-    var recovery by remember { mutableStateOf<LocationRecoveryReport?>(null) }
+    val recovery by cache.recoveryReport.collectAsState()
     var recovering by remember { mutableStateOf(false) }
     var showReport by remember { mutableStateOf(false) }
     if (recoverOnEntry) LaunchedEffect(Unit) {
@@ -211,7 +210,7 @@ private fun PlacesContent(
             value = when {
                 request < 0 -> {
                     recovering = true
-                    recovery = cache.recoverFolders(library) { recovery = it }
+                    cache.recoverFolders(library) {}
                     cache.cached(library)
                 }
                 request == 0 -> cache.cached(library)

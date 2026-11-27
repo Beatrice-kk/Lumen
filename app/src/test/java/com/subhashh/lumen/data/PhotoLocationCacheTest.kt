@@ -2,6 +2,7 @@ package com.subhashh.lumen.data
 
 import android.content.Context
 import android.net.Uri
+import android.provider.DocumentsContract
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.job
@@ -80,17 +81,36 @@ class PhotoLocationCacheTest {
             MediaLocation.fromCoordinates(it.id.toDouble(), 120.0)
         }
         val visible = listOf(first, second)
-        PhotoLocationCache(context, { true }, { "volume" }, reader).use { cache ->
+        PhotoLocationCache(context, { true }, { "volume" }, readLocation = reader).use { cache ->
             launch {
                 scan = coroutineContext.job
                 cache.scan(visible) { _, _ -> }
             }.join()
         }
-        PhotoLocationCache(context, { true }, { "volume" }, reader).use { cache ->
+        PhotoLocationCache(context, { true }, { "volume" }, readLocation = reader).use { cache ->
             assertEquals(listOf(first), cache.cached(visible).located.map { it.item })
             assertEquals(1, cache.cached(visible).remaining)
             assertEquals(visible, cache.scan(visible) { _, _ -> }.located.map { it.item })
             assertEquals(listOf(1L, 2L), reads)
+        }
+    }
+
+    @Test fun folderLocationsDisappearWhenTheGrantIsRevokedButExistingCoordinatesRemain() = runBlocking {
+        val tree = DocumentsContract.buildTreeDocumentUri("com.android.externalstorage.documents", "primary:DCIM/Test")
+        var grants = listOf(checkNotNull(LocationFolder.fromUri(tree)))
+        PhotoLocationCache(context, { true }, { "volume" }, folderGrants = { grants }) {
+            if (it == first) MediaLocation.fromCoordinates(0.0, 0.0) else MediaLocation.missing(LocationStatus.Absent)
+        }.use { cache ->
+            cache.scan(listOf(first, second)) { _, _ -> }
+            cache.writableDatabase.execSQL(
+                "INSERT INTO folder_positions VALUES (?, ?, ?, ?, ?, ?, ?)",
+                arrayOf<Any>(second.uri.toString(), "volume", second.modified, second.size, -30.0, -70.0, tree.toString()),
+            )
+            assertEquals(GeoPoint(-30.0, -70.0), cache.cachedPosition(second))
+            assertEquals(listOf(first, second), cache.cached(listOf(first, second)).located.map { it.item })
+            grants = emptyList()
+            assertEquals(null, cache.cachedPosition(second))
+            assertEquals(listOf(first), cache.cached(listOf(first, second)).located.map { it.item })
         }
     }
 

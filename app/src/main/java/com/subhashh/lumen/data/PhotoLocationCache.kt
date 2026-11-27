@@ -28,6 +28,7 @@ internal class PhotoLocationCache(
     private val context: Context,
     private val canRead: () -> Boolean = { hasMediaLocationPermission(context) },
     private val mediaVersion: () -> String? = { storeVersion(context) },
+    private val folderGrants: () -> List<LocationFolder> = { LocationFolder.granted(context) },
     private val readLocation: (MediaItem) -> MediaLocation = { readLocationOnly(context, it) },
 ) : SQLiteOpenHelper(context, File(context.noBackupFilesDir, "photo-locations.db").absolutePath, null, 1) {
     private data class Record(val modified: Long, val bytes: Long, val point: GeoPoint?, val sourceTree: String? = null) {
@@ -37,6 +38,8 @@ internal class PhotoLocationCache(
     private val write = Mutex()
     private val recoveryChanges = MutableStateFlow(0L)
     val folderChanges = recoveryChanges.asStateFlow()
+    private val lastRecovery = MutableStateFlow<LocationRecoveryReport?>(null)
+    val recoveryReport = lastRecovery.asStateFlow()
 
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(
@@ -84,7 +87,7 @@ internal class PhotoLocationCache(
     ): LocationRecoveryReport = withContext(Dispatchers.IO) {
         write.withLock {
             if (!canRead()) return@withLock LocationRecoveryReport(0)
-            val granted = LocationFolder.granted(context)
+            val granted = folderGrants()
             if (granted.isEmpty()) return@withLock LocationRecoveryReport(0)
             val folders = if (incremental) {
                 val initialized = readableDatabase.rawQuery("SELECT uri FROM scanned_location_folders", null).use {
@@ -99,14 +102,25 @@ internal class PhotoLocationCache(
             if (!canRead() || version == null) return@withLock report.copy(denied = items.size)
             val known = read(version)
             val batch = LinkedHashMap<String, Record>()
+            fun reportProgress() {
+                if (!incremental) lastRecovery.value = report
+                onProgress(report)
+            }
             fun flush() {
-                if (!canRead() || mediaVersion() != version) return
-                val grants = treeKeys()
+                if (batch.isEmpty()) return
+                val grants = if (canRead() && mediaVersion() == version) treeKeys() else emptySet()
                 val permitted = batch.filterValues { it.sourceTree in grants }
                 if (permitted.isNotEmpty()) save(version, permitted)
+                val discarded = batch.values.filter { it.sourceTree !in grants }
+                val lostLocations = discarded.count { it.point != null }
+                report = report.copy(
+                    recovered = report.recovered - lostLocations,
+                    absent = report.absent - (discarded.size - lostLocations),
+                    denied = report.denied + discarded.size,
+                )
                 batch.clear()
             }
-            onProgress(report)
+            reportProgress()
             try {
                 for (item in items) {
                     ensureActive()
@@ -161,11 +175,12 @@ internal class PhotoLocationCache(
                     }.let { it.copy(processed = it.processed + 1) }
                     if (report.processed % 32 == 0 || report.processed == report.candidates) {
                         flush()
-                        onProgress(report)
+                        reportProgress()
                     }
                 }
             } catch (error: CancellationException) {
                 if (batch.isNotEmpty()) runCatching { flush() }
+                if (!incremental) lastRecovery.value = report
                 throw error
             } finally {
                 if (report.recovered > 0 || report.absent > 0) recoveryChanges.update { it + 1 }
@@ -192,7 +207,7 @@ internal class PhotoLocationCache(
         if (!it.moveToFirst() || it.isNull(0) || it.isNull(1)) null else it.getLong(0) to it.getLong(1)
     }
 
-    private fun treeKeys(): Set<String> = LocationFolder.granted(context).mapTo(HashSet()) { it.uri.toString() }
+    private fun treeKeys(): Set<String> = folderGrants().mapTo(HashSet()) { it.uri.toString() }
 
     /** Remembers only a user-selected document that Android maps to this same library item. */
     suspend fun rememberDocument(context: Context, item: MediaItem, document: Uri): Boolean = withContext(Dispatchers.IO) {
