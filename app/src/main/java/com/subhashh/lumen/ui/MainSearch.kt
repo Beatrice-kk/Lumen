@@ -21,6 +21,7 @@ import com.subhashh.lumen.data.PlaceLookup
 import com.subhashh.lumen.data.hasMediaLocationPermission
 import com.subhashh.lumen.data.matchesPlaceQuery
 import com.subhashh.lumen.ui.search.SearchSection
+import com.subhashh.lumen.ui.search.SearchSourceFilter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -30,6 +31,7 @@ import kotlinx.coroutines.withContext
 internal class SearchResults(
     val searchSections: List<SearchSection>?,
     val smartPending: Boolean,
+    val sourceStatus: String?,
     val chineseSearchRequiresAccurate: Boolean,
     val personMatches: List<Pair<com.subhashh.lumen.ai.Person, MediaItem>>,
     val unnamedSubject: Pair<com.subhashh.lumen.ai.Person, MediaItem>?,
@@ -57,10 +59,11 @@ internal fun MainState.searchResults(
     val searchIndex by produceState<SearchIndex?>(null, library) {
         value = library?.let { withContext(Dispatchers.Default) { SearchIndex.build(it) } }
     }
-    val keywordResults by produceState<List<MediaItem>?>(null, searchIndex, searchQuery) {
+    val keywordResults by key(searching, searchIndex, searchQuery) { produceState<List<MediaItem>?>(null) {
+        if (!searching || searchQuery.isBlank()) return@produceState
         val index = searchIndex ?: return@produceState
         value = withContext(Dispatchers.Default) { index.search(searchQuery) }
-    }
+    } }
     // "Quoted phrases": only items whose read text or caption has exactly that, like Google Photos.
     val queryPhrases = remember(searchQuery) { com.subhashh.lumen.ai.QueryParts.phrases(searchQuery) }
     var locationAllowed by remember { androidx.compose.runtime.mutableStateOf(hasMediaLocationPermission(context)) }
@@ -95,7 +98,8 @@ internal fun MainState.searchResults(
     }
     // Words read in photos (Settings → Smart Search → Text Read): exact, so right after the
     // name and date matches. A full-text lookup, a few ms, so no typing pause.
-    val textMatches by produceState<List<Long>?>(null, searchQuery) {
+    val textMatches by key(searching, searchQuery) { produceState<List<Long>?>(null) {
+        if (!searching) return@produceState
         val query = searchQuery.trim()
         val phrases = queryPhrases
         value = if (query.length < 2) null else withContext(Dispatchers.IO) {
@@ -104,14 +108,17 @@ internal fun MainState.searchResults(
             else com.subhashh.lumen.ai.TextStore.of(context).search(query)
         }
     }
+    }
     // Captions the user wrote (Details → Add a Caption): their own words, so exact matches.
-    val captionMatches by produceState<List<Long>?>(null, searchQuery) {
+    val captionMatches by key(searching, searchQuery) { produceState<List<Long>?>(null) {
+        if (!searching) return@produceState
         val query = searchQuery.trim()
         val phrases = queryPhrases
         value = if (query.length < 2) null else withContext(Dispatchers.IO) {
             if (phrases != null) com.subhashh.lumen.data.CaptionStore.of(context).searchPhrases(phrases)
             else com.subhashh.lumen.data.CaptionStore.of(context).search(query)
         }
+    }
     }
     // Opening Search loads Smart Search's text model and vectors while the user types.
     LaunchedEffect(searching) { if (searching) SmartSearch.prepare(context) }
@@ -124,10 +131,8 @@ internal fun MainState.searchResults(
     val installed = remember(searching, modelRevision) { ModelDownloads.installed(context) }
     val chineseSearchRequiresAccurate = installed == ModelCatalog.Fast && queryPhrases == null && peopleGroup == null &&
         isHanQueryWithoutLatin(searchQuery)
-    val smart by produceState<Pair<String, com.subhashh.lumen.ai.SmartResult?>?>(
-        null, searchQuery, peopleGroup, installed,
-    ) {
-        if (searchQuery.isBlank()) {
+    val smart by key(searching, searchQuery, peopleGroup, installed) { produceState<Pair<String, com.subhashh.lumen.ai.SmartResult?>?>(null) {
+        if (!searching || searchQuery.isBlank()) {
             value = null
             return@produceState
         }
@@ -136,8 +141,10 @@ internal fun MainState.searchResults(
             value = searchQuery to null
             return@produceState
         }
+        if (installed == null) return@produceState
         delay(250)
         value = searchQuery to SmartSearch.search(context, searchQuery.trim())
+    }
     }
     val smartHits = if (chineseSearchRequiresAccurate) null else smart?.takeIf { it.first == searchQuery }?.second?.hits
     val smartPending = installed != null && !chineseSearchRequiresAccurate && searchQuery.isNotBlank() &&
@@ -159,48 +166,55 @@ internal fun MainState.searchResults(
     // Exact name, folder and date matches first, then people of that name and photos with the
     // words in them (newest first), then Smart Search's, best first; each photo once.
     // With Search Details, one section per way of matching instead, each complete on its own.
-    val searchSections = remember(keywordResults, locationMatches, captionMatches, personMatches, peopleGroup, queryPhrases, textMatches, smartHits, library, searchDetails) {
+    val byId = remember(library) { library.orEmpty().associateBy { it.id } }
+    val sources = remember(keywordResults, locationMatches, captionMatches, personMatches, peopleGroup, queryPhrases, textMatches, smartHits, byId) {
         // Quoted: exact text only, no name or date matches.
         val keyword = if (queryPhrases != null) emptyList() else keywordResults ?: return@remember null
-        val byId = library.orEmpty().associateBy { it.id }
         // A named group: the items all of them are in; one person: theirs.
         val personIds = peopleGroup?.map { it.mediaIds }?.reduce { a, b -> a intersect b }?.toList()
             ?: personMatches.flatMap { it.first.mediaIds }
-        if (!searchDetails) {
-            val seen = locationMatches.mapTo(HashSet()) { it.id }
-            val distinctKeywords = keyword.filter { seen.add(it.id) }
-            val ofCaptions = captionMatches.orEmpty().mapNotNull { byId[it] }.filter { seen.add(it.id) }.sortedByDescending { it.takenAt }
-            val ofPeople = personIds.mapNotNull { byId[it] }
-                .filter { seen.add(it.id) }.sortedByDescending { it.takenAt }
-            val ofText = textMatches.orEmpty().mapNotNull { byId[it] }.filter { seen.add(it.id) }.sortedByDescending { it.takenAt }
-            val ofSmart = smartHits.orEmpty().mapNotNull { hit -> byId[hit.mediaId]?.takeIf { seen.add(it.id) } }
-            return@remember listOf(SearchSection(SearchSection.All, 0, locationMatches + distinctKeywords + ofCaptions + ofPeople + ofText + ofSmart))
-        }
-        val locatedIds = locationMatches.mapTo(HashSet()) { it.id }
-        val remaining: (MediaItem) -> Boolean = { it.id !in locatedIds }
         listOf(
             SearchSection("locations", R.string.collections_places, locationMatches),
-            SearchSection(SearchSection.Names, R.string.main_search_section_names, keyword.filter(remaining)),
-            SearchSection("captions", R.string.main_search_section_captions, captionMatches.orEmpty().mapNotNull { byId[it] }.filter(remaining).sortedByDescending { it.takenAt }),
-            SearchSection(
-                SearchSection.People, R.string.main_people,
-                personIds.distinct().mapNotNull { byId[it] }.filter(remaining).sortedByDescending { it.takenAt },
-            ),
-            SearchSection(
-                SearchSection.Text, R.string.main_search_section_text,
-                textMatches.orEmpty().mapNotNull { byId[it] }.filter(remaining).sortedByDescending { it.takenAt },
-            ),
-            SearchSection(
-                SearchSection.Smart, R.string.main_search_section_smart, smartHits.orEmpty().mapNotNull { byId[it.mediaId] }.filter(remaining),
-                scores = smartHits.orEmpty().associate { it.mediaId to it.score },
-            ),
+            SearchSection(SearchSection.Names, R.string.main_search_section_names, keyword),
+            SearchSection("captions", R.string.main_search_section_captions, captionMatches.orEmpty().mapNotNull(byId::get).sortedByDescending { it.takenAt }),
+            SearchSection(SearchSection.People, R.string.main_people, personIds.distinct().mapNotNull(byId::get).sortedByDescending { it.takenAt }),
+            SearchSection(SearchSection.Text, R.string.main_search_section_text, textMatches.orEmpty().mapNotNull(byId::get).sortedByDescending { it.takenAt }),
+            SearchSection(SearchSection.Smart, R.string.main_search_section_smart, smartHits.orEmpty().mapNotNull { byId[it.mediaId] },
+                scores = smartHits.orEmpty().associate { it.mediaId to it.score }),
         )
     }
-    LaunchedEffect(searchQuery) { searchExpanded = emptySet() }
+    val searchSections = remember(sources, searchFilter, searchDetails) {
+        sources?.let { sections ->
+            when (searchFilter) {
+                SearchSourceFilter.Ocr -> listOf(sections.first { it.id == SearchSection.Text }.copy(id = SearchSection.Ocr))
+                SearchSourceFilter.Visual -> listOf(sections.first { it.id == SearchSection.Smart }.copy(id = SearchSection.Visual))
+                SearchSourceFilter.All -> if (searchDetails) sections else listOf(
+                    SearchSection(SearchSection.All, 0, sections.flatMap { it.items }.distinctBy { it.id }),
+                )
+            }
+        }
+    }
+    val sourceStatus = when {
+        searchQuery.isBlank() -> null
+        searchFilter == SearchSourceFilter.Visual && installed == null -> context.getString(R.string.phase4_visual_model)
+        searchFilter == SearchSourceFilter.Visual && !smartPending && smart?.first == searchQuery &&
+            smart?.second == null && queryPhrases == null && peopleGroup == null && !chineseSearchRequiresAccurate ->
+            context.getString(R.string.phase4_visual_index)
+        searchFilter == SearchSourceFilter.Ocr && !remember(searching, modelRevision, searchQuery) {
+            com.subhashh.lumen.ai.OcrModel.installed(context)
+        } -> context.getString(R.string.phase4_ocr_model)
+        else -> null
+    }
+    val allSources = searchFilter == SearchSourceFilter.All
+    LaunchedEffect(searchQuery) {
+        searchExpanded = emptySet()
+        if (searching) selection = null
+        if (searchQuery.isBlank()) searchFilter = SearchSourceFilter.All
+    }
     // A face group, not yet named, that Smart Search's matches are about: offered in the People row.
     // Smart Search's result is from before any naming, so once it's named it shows as a match instead.
-    val unnamedSubject = remember(smart, allPeople, chineseSearchRequiresAccurate) {
-        if (chineseSearchRequiresAccurate) return@remember null
+    val unnamedSubject = remember(smart, allPeople, chineseSearchRequiresAccurate, allSources) {
+        if (chineseSearchRequiresAccurate || !allSources) return@remember null
         val id = smart?.second?.unnamedSubject?.id ?: return@remember null
         allPeople.firstOrNull { it.first.id == id && !it.first.hidden && it.first.name == null }
     }
@@ -237,8 +251,10 @@ internal fun MainState.searchResults(
         }
     }
     return SearchResults(
-        searchSections, smartPending, chineseSearchRequiresAccurate && locationMatches.isEmpty(), personMatches, unnamedSubject,
-        searchAlbums, searchSuggestions, rememberSearch, smartSuggestions,
+        searchSections, smartPending && searchFilter != SearchSourceFilter.Ocr, sourceStatus,
+        chineseSearchRequiresAccurate && searchFilter != SearchSourceFilter.Ocr && (!allSources || locationMatches.isEmpty()),
+        personMatches.takeIf { allSources }.orEmpty(), unnamedSubject,
+        searchAlbums.takeIf { allSources }.orEmpty(), searchSuggestions, rememberSearch, smartSuggestions,
     )
 }
 

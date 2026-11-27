@@ -1,0 +1,8 @@
+<resources>
+    <string name="phase4_search_all">All</string>
+    <string name="phase4_search_visual">Image content</string>
+    <string name="phase4_search_ocr">Image text</string>
+    <string name="phase4_visual_model">Install a Smart Search model to search image content.</string>
+    <string name="phase4_visual_index">Image search is waiting for indexed photos.</string>
+    <string name="phase4_ocr_model">Install the text recognition model to search text in photos.</string>
+</resources>

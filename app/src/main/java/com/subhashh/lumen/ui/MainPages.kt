@@ -107,6 +107,7 @@ internal fun BoxScope.MainPages(
     personMatches: List<Pair<com.subhashh.lumen.ai.Person, MediaItem>>,
     unnamedSubject: Pair<com.subhashh.lumen.ai.Person, MediaItem>?,
     smartPending: Boolean,
+    sourceStatus: String?,
     chineseSearchRequiresAccurate: Boolean,
     smartSuggestions: List<Pair<String, MediaItem>>,
     searchSuggestions: List<String>,
@@ -160,6 +161,8 @@ internal fun BoxScope.MainPages(
                     query = searchQuery,
                     sections = searchSections,
                     lookingInside = smartPending,
+                    sourceStatus = sourceStatus,
+                    showScores = remember(searching) { prefs.searchDetails },
                     chineseSearchRequiresAccurate = chineseSearchRequiresAccurate,
                     expanded = searchExpanded,
                     onToggleSection = { id -> searchExpanded = if (id in searchExpanded) searchExpanded - id else searchExpanded + id },
@@ -187,7 +190,7 @@ internal fun BoxScope.MainPages(
                     },
                     gridState = searchGrid,
                     // Material's field is at the bottom: the page starts right under the status bar.
-                    contentPadding = PaddingValues(top = statusTop + (if (material) 8.dp else 72.dp), bottom = navBottom + 96.dp),
+                    contentPadding = PaddingValues(top = statusTop + (if (material) 8.dp else if (searchQuery.isBlank()) 72.dp else 116.dp), bottom = navBottom + (if (material) 130.dp else 96.dp)),
                     topPeople = people,
                     selection = selection.takeIf { pick == null },
                     onSelectionChange = { section, chosen ->

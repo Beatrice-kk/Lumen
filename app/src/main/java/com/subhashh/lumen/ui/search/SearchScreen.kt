@@ -105,6 +105,12 @@ enum class SearchOrder(@StringRes val label: Int) {
     }
 }
 
+internal enum class SearchSourceFilter(@StringRes val label: Int) {
+    All(R.string.phase4_search_all),
+    Visual(R.string.phase4_search_visual),
+    Ocr(R.string.phase4_search_ocr),
+}
+
 /** One way of matching a search, shown as its own section: one row until See All. */
 data class SearchSection(
     val id: String,
@@ -125,6 +131,9 @@ data class SearchSection(
         const val Smart = "smart"
         /** Everything in one list: the normal view, without Search Details. */
         const val All = "all"
+        const val Visual = "visual"
+        const val Ocr = "ocr"
+        val fullGrid = setOf(All, Visual, Ocr)
     }
 }
 
@@ -134,7 +143,7 @@ fun visibleSections(sections: List<SearchSection>, lookingInside: Boolean) =
 
 /** How many of a section's items are in the grid: one row, or all once expanded (the one list: all). */
 fun shownCount(section: SearchSection, expanded: Set<String>, columns: Int) =
-    if (section.id in expanded || section.id == SearchSection.All) section.items.size else minOf(columns, section.items.size)
+    if (section.id in expanded || section.id in SearchSection.fullGrid) section.items.size else minOf(columns, section.items.size)
 
 /** Where [section]'s item [index] sits in [SearchScreen]'s grid, to scroll back to it. */
 fun searchGridIndex(
@@ -208,6 +217,8 @@ fun SearchScreen(
     /** The selection changed; [section] is the list it's in. */
     onSelectionChange: (section: String, Set<Long>?) -> Unit = { _, _ -> },
     chineseSearchRequiresAccurate: Boolean = false,
+    showScores: Boolean = false,
+    sourceStatus: String? = null,
 ) {
     val colors = MaterialTheme.colorScheme
     val keyboard = LocalSoftwareKeyboardController.current
@@ -230,7 +241,7 @@ fun SearchScreen(
     // Where each cell was last placed, so a tap outside the active section can still fly from it.
     val placed = remember { HashMap<String, LayoutCoordinates>() }
     // Debug and profile builds (".debug"): Smart Search's scores on its cells, to tune its cutoff.
-    val showScores = LocalContext.current.packageName.endsWith(".debug")
+
     val order = SearchOrder.current
     val shown = remember(sections, lookingInside, order) {
         sections?.let { visibleSections(it, lookingInside) }.orEmpty().map { it.ordered() }
@@ -320,7 +331,7 @@ fun SearchScreen(
         for (section in shown) {
             val count = shownCount(section, expanded, columns)
             item(key = "header:${section.id}", span = { GridItemSpan(maxLineSpan) }) {
-                if (section.id == SearchSection.All) {
+                if (section.id in SearchSection.fullGrid) {
                     val n = section.items.size
                     val lookingText = stringResource(R.string.main_search_looking_inside)
                     SectionTitle(
@@ -329,7 +340,7 @@ fun SearchScreen(
                             else -> pluralStringResource(R.plurals.main_search_results, n, n)
                         },
                         detail = if (lookingInside && n > 0) lookingText else null,
-                        action = if (n > 1) stringResource(SearchOrder.current.label) else null,
+                        action = if (n > 1 && section.id == SearchSection.All) stringResource(SearchOrder.current.label) else null,
                         actionIcon = LumenIcons.Sort,
                         onAction = {
                             SearchOrder.current = SearchOrder.entries[(SearchOrder.current.ordinal + 1) % SearchOrder.entries.size]
@@ -393,10 +404,10 @@ fun SearchScreen(
             }
         }
         val noResults = sections != null && shown.isEmpty() && albums.isEmpty() && people.isEmpty() && unnamed == null
-        if (chineseSearchRequiresAccurate || noResults) {
+        if (sourceStatus != null || chineseSearchRequiresAccurate || noResults) {
             item(span = { GridItemSpan(maxLineSpan) }) {
                 Text(
-                    stringResource(if (chineseSearchRequiresAccurate) R.string.main_search_chinese_accurate else R.string.main_search_no_results_hint),
+                    sourceStatus ?: stringResource(if (chineseSearchRequiresAccurate) R.string.main_search_chinese_accurate else R.string.main_search_no_results_hint),
                     color = colors.onBackground.copy(alpha = 0.6f),
                     fontSize = 15.sp,
                     textAlign = TextAlign.Center,

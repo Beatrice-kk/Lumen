@@ -157,6 +157,7 @@ internal class MainState(
     /** Album name prompt: renaming [album], or making a new one when null. */
     var albumNameRequest by mutableStateOf<AlbumNameRequest?>(null)
     /** Sections opened with See All; closed again for each new search. */
+    var searchFilter by mutableStateOf(com.subhashh.lumen.ui.search.SearchSourceFilter.All)
     var searchExpanded by mutableStateOf(emptySet<String>())
     /** What "Add Name" from Search fills in: the search, as a name. */
     var personNameSuggestion by mutableStateOf<String?>(null)

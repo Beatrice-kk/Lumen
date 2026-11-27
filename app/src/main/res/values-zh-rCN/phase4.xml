@@ -1,0 +1,8 @@
+<resources>
+    <string name="phase4_search_all">全部</string>
+    <string name="phase4_search_visual">图像内容</string>
+    <string name="phase4_search_ocr">图片文字</string>
+    <string name="phase4_visual_model">安装智能搜索模型后即可搜索图像内容。</string>
+    <string name="phase4_visual_index">图像搜索正在等待可用的照片索引。</string>
+    <string name="phase4_ocr_model">安装文字识别模型后即可搜索图片中的文字。</string>
+</resources>

@@ -3,14 +3,18 @@ package com.subhashh.lumen.ui
 import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.activity.result.IntentSenderRequest
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Text
+import com.subhashh.lumen.ui.search.SearchSourceFilter
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.NonRestartableComposable
 import androidx.compose.runtime.getValue
@@ -115,27 +119,36 @@ internal fun BoxScope.MainTopControls(
         }
 
         if (searching && !viewerOpen && !selecting) {
-            SearchField(
-                backdrop = backdrop,
-                query = searchQuery,
-                onQueryChange = { searchQuery = it },
-                autoFocus = focusSearch,
-                onAutoFocused = { focusSearch = false },
-                onSubmit = { rememberSearch(searchQuery) },
-                // Material: at the bottom, under the thumb, riding up with the keyboard.
-                modifier = if (material) {
-                    Modifier
-                        .align(Alignment.BottomCenter)
-                        .imePadding()
-                        .navigationBarsPadding()
-                        .padding(horizontal = 16.dp, vertical = 12.dp)
-                } else {
-                    Modifier
-                        .align(Alignment.TopCenter)
-                        .statusBarsPadding()
-                        .padding(horizontal = 16.dp, vertical = 8.dp)
-                },
-            )
+            val fieldPosition = if (material) {
+                Modifier.align(Alignment.BottomCenter).imePadding().navigationBarsPadding()
+            } else {
+                Modifier.align(Alignment.TopCenter).statusBarsPadding()
+            }
+            Column(fieldPosition.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                SearchField(
+                    backdrop = backdrop,
+                    query = searchQuery,
+                    onQueryChange = { searchQuery = it },
+                    autoFocus = focusSearch,
+                    onAutoFocused = { focusSearch = false },
+                    onSubmit = { rememberSearch(searchQuery) },
+                )
+                if (searchQuery.isNotBlank() && pick == null) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        for (source in SearchSourceFilter.entries) {
+                            FilterChip(
+                                selected = searchFilter == source,
+                                onClick = {
+                                    searchFilter = source
+                                    searchSection = null
+                                    searchExpanded = emptySet()
+                                },
+                                label = { Text(stringResource(source.label)) },
+                            )
+                        }
+                    }
+                }
+            }
         }
 
         if (openCollection == CollectionKeys.RecentlyDeleted && tab == LumenTab.Collections && trash.isNotEmpty() &&
