@@ -152,7 +152,7 @@ internal suspend fun describedMemory(
         val ids = if (cached != null) cached.mapTo(HashSet()) { it.id } else {
             val model = ModelDownloads.installed(context) ?: return null
             if (model == ModelCatalog.Fast && isHanQueryWithoutLatin(term)) return null
-            SmartSearch.search(context, term)?.hits.orEmpty().mapTo(HashSet()) { it.mediaId }
+            SmartSearch.searchSources(context, term, refineSubjects = false)?.visualHits.orEmpty().mapTo(HashSet()) { it.mediaId }
         }
         matches = matches.filter { it.id in ids }
     }

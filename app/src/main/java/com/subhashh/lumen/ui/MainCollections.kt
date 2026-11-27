@@ -125,7 +125,7 @@ internal fun MainState.collectionPages(
         val found = LinkedHashMap<String, List<Pair<Long, Float>>>()
         for ((_, query) in if (gallery) galleryKinds.distinctBy { it.second } else com.subhashh.lumen.ui.collections.DocumentKinds) {
             val matches = try {
-                com.subhashh.lumen.ai.SmartSearch.search(context, query)?.hits.orEmpty().filter { it.mediaId in ids }
+                com.subhashh.lumen.ai.SmartSearch.searchSources(context, query, refineSubjects = !gallery)?.combined?.hits.orEmpty().filter { it.mediaId in ids }
             } catch (error: kotlinx.coroutines.CancellationException) {
                 throw error
             } catch (_: Exception) {

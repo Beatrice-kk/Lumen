@@ -6,6 +6,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -36,7 +38,7 @@ import com.subhashh.lumen.ui.theme.Lumen
 
 @Composable
 internal fun GallerySearchHome(
-    dates: List<Pair<GalleryDateRange, MediaItem>>,
+    dates: List<Pair<GalleryDateRange, MediaItem>>?,
     people: List<Pair<Person, MediaItem>>,
     places: List<GalleryPlace>,
     things: Map<String, List<MediaItem>>,
@@ -53,8 +55,10 @@ internal fun GallerySearchHome(
     val inset = PaddingValues(horizontal = 16.dp)
     val spacing = Arrangement.spacedBy(9.dp)
     LazyColumn(modifier.fillMaxSize(), contentPadding = contentPadding, verticalArrangement = Arrangement.spacedBy(13.dp)) {
-        if (dates.isNotEmpty()) item("date-shortcuts") {
-            LazyRow(contentPadding = inset, horizontalArrangement = spacing) {
+        if (dates == null || dates.isNotEmpty()) item("date-shortcuts") {
+            if (dates == null) {
+                Spacer(Modifier.height(83.dp))
+            } else LazyRow(contentPadding = inset, horizontalArrangement = spacing) {
                 items(dates, key = { it.first.title }) { (date, cover) ->
                     Column(
                         Modifier.width(74.dp).clip(Lumen.shapes.cover).clickable { onDate(date) },

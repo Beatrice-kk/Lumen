@@ -24,12 +24,14 @@ class GalleryPhase4Test {
         val visual = media(2, 100)
         val ocr = media(3, 500)
         val name = media(4, 600)
+        val relatedOnly = media(5, 700)
         val sources = listOf(
             SearchSection(SearchSection.Names, 0, listOf(name, both)),
             SearchSection(SearchSection.Text, 0, listOf(both, ocr)),
+            SearchSection(SearchSection.Related, 0, listOf(relatedOnly, both)),
             SearchSection(SearchSection.Smart, 0, listOf(both, visual), mapOf(1L to 0.26f, 2L to 0.32f)),
         )
-        assertEquals(listOf(4L, 1L, 3L, 2L), resultsForSource(sources, SearchSourceFilter.All).items.map { it.id })
+        assertEquals(listOf(4L, 1L, 3L, 5L, 2L), resultsForSource(sources, SearchSourceFilter.All).items.map { it.id })
         assertEquals(listOf(2L, 1L), resultsForSource(sources, SearchSourceFilter.Visual).items.map { it.id })
         assertEquals(listOf(3L, 1L), resultsForSource(sources, SearchSourceFilter.Ocr).items.map { it.id })
     }

@@ -129,6 +129,7 @@ data class SearchSection(
         const val People = "people"
         const val Text = "text"
         const val Smart = "smart"
+        const val Related = "related"
         /** Everything in one list: the normal view, without Search Details. */
         const val All = "all"
         const val Visual = "visual"

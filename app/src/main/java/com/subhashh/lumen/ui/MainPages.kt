@@ -179,7 +179,7 @@ internal fun BoxScope.MainPages(
             openCollection = key
         }
         val gallerySearchHome: (@Composable (PaddingValues) -> Unit)? = if (!gallery) null else { padding ->
-            val dates by androidx.compose.runtime.produceState(emptyList<Pair<GalleryDateRange, MediaItem>>(), library) {
+            val dates by androidx.compose.runtime.produceState<List<Pair<GalleryDateRange, MediaItem>>?>(null, library) {
                 value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
                     val zone = java.time.ZoneId.systemDefault()
                     val newest = library.orEmpty().asReversed()

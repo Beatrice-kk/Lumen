@@ -30,7 +30,7 @@ jobs:
         run: |
           commit=$(tr -d '[:space:]' < .github/lumen-ai.commit)
           git init -q ../lumen-ai
-          git -C ../lumen-ai fetch -q --depth 1 https://github.com/subhashhhhhh/lumen-ai.git "$commit" \
+          git -C ../lumen-ai fetch -q --depth 1 https://github.com/Beatrice-kk/lumen-ai.git "$commit" \
             || { echo "::error::lumen-ai $commit (.github/lumen-ai.commit) isn't on GitHub: push lumen-ai first"; exit 1; }
           git -C ../lumen-ai checkout -q FETCH_HEAD
       # Builds run on JDK 17; the tests themselves on JDK 27 (Robolectric's Android 16 needs 21+).

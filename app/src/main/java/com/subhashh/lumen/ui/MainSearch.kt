@@ -110,7 +110,7 @@ internal fun MainState.searchResults(
     val installed = remember(searching, modelRevision) { ModelDownloads.installed(context) }
     val chineseSearchRequiresAccurate = installed == ModelCatalog.Fast && queryPhrases == null && peopleGroup == null &&
         isHanQueryWithoutLatin(searchQuery)
-    val smart by key(searching, searchQuery, peopleGroup, installed) { produceState<Pair<String, com.subhashh.lumen.ai.SmartResult?>?>(null) {
+    val smart by key(searching, searchQuery, peopleGroup, installed) { produceState<Pair<String, com.subhashh.lumen.ai.SmartSourceResult?>?>(null) {
         if (!searching || searchQuery.isBlank()) {
             value = null
             return@produceState
@@ -122,10 +122,12 @@ internal fun MainState.searchResults(
         }
         if (installed == null) return@produceState
         delay(250)
-        value = searchQuery to SmartSearch.search(context, searchQuery.trim())
+        value = searchQuery to SmartSearch.searchSources(context, searchQuery.trim())
     }
     }
-    val smartHits = if (chineseSearchRequiresAccurate) null else smart?.takeIf { it.first == searchQuery }?.second?.hits
+    val match = smart?.second
+    val smartHits = match?.visualHits.orEmpty()
+    val combinedHits = match?.combined?.hits.orEmpty()
     val smartPending = installed != null && !chineseSearchRequiresAccurate && searchQuery.isNotBlank() &&
         smart?.first != searchQuery
     // People named like the search (every word starts one of the name's words): exact, so
@@ -146,7 +148,7 @@ internal fun MainState.searchResults(
     // words in them (newest first), then Smart Search's, best first; each photo once.
     // With Search Details, one section per way of matching instead, each complete on its own.
     val byId = remember(library) { library.orEmpty().associateBy { it.id } }
-    val sources = remember(keywordResults, locationMatches, captionMatches, personMatches, peopleGroup, queryPhrases, textMatches, smartHits, byId) {
+    val sources = remember(keywordResults, locationMatches, captionMatches, personMatches, peopleGroup, queryPhrases, textMatches, smartHits, combinedHits, byId) {
         // Quoted: exact text only, no name or date matches.
         val keyword = if (queryPhrases != null) emptyList() else keywordResults ?: return@remember null
         // A named group: the items all of them are in; one person: theirs.
@@ -158,16 +160,20 @@ internal fun MainState.searchResults(
             SearchSection("captions", R.string.main_search_section_captions, captionMatches.orEmpty().mapNotNull(byId::get).sortedByDescending { it.takenAt }),
             SearchSection(SearchSection.People, R.string.main_people, personIds.distinct().mapNotNull(byId::get).sortedByDescending { it.takenAt }),
             SearchSection(SearchSection.Text, R.string.main_search_section_text, textMatches.orEmpty().mapNotNull(byId::get).sortedByDescending { it.takenAt }),
-            SearchSection(SearchSection.Smart, R.string.main_search_section_smart, smartHits.orEmpty().mapNotNull { byId[it.mediaId] },
-                scores = smartHits.orEmpty().associate { it.mediaId to it.score }),
+            SearchSection(SearchSection.Related, R.string.main_search_section_smart, combinedHits.mapNotNull { byId[it.mediaId] },
+                scores = combinedHits.associate { it.mediaId to it.score }),
+            SearchSection(SearchSection.Smart, R.string.main_search_section_smart, smartHits.mapNotNull { byId[it.mediaId] },
+                scores = smartHits.associate { it.mediaId to it.score }),
         )
     }
     val galleryStyle = com.subhashh.lumen.ui.theme.Lumen.flyme
     val searchSections = remember(sources, searchFilter, searchDetails, galleryStyle) {
         sources?.let { sections ->
-            if (searchDetails && !galleryStyle && searchFilter == SearchSourceFilter.All) sections
-            else listOf(com.subhashh.lumen.ui.search.resultsForSource(sections, searchFilter))
-
+            if (searchDetails && !galleryStyle && searchFilter == SearchSourceFilter.All) {
+                sections.filter { it.id != SearchSection.Smart }.map {
+                    if (it.id == SearchSection.Related) it.copy(id = SearchSection.Smart) else it
+                }
+            } else listOf(com.subhashh.lumen.ui.search.resultsForSource(sections, searchFilter))
         }
     }
     val ocrInstalled = remember(searching, modelRevision) { com.subhashh.lumen.ai.OcrModel.installed(context) }
@@ -194,7 +200,7 @@ internal fun MainState.searchResults(
     // Smart Search's result is from before any naming, so once it's named it shows as a match instead.
     val unnamedSubject = remember(smart, allPeople, chineseSearchRequiresAccurate, allSources) {
         if (chineseSearchRequiresAccurate || !allSources) return@remember null
-        val id = smart?.second?.unnamedSubject?.id ?: return@remember null
+        val id = smart?.second?.combined?.unnamedSubject?.id ?: return@remember null
         allPeople.firstOrNull { it.first.id == id && !it.first.hidden && it.first.name == null }
     }
     val searchAlbums = remember(folders, searchQuery) {
