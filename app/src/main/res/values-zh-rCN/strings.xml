@@ -530,6 +530,7 @@
     <string name="settings_language">语言</string>
     <string name="settings_translate">帮助翻译 Lumen</string>
     <string name="settings_licenses">开源许可证</string>
+    <string name="settings_build_id">构建标识</string>
     <string name="settings_version">版本</string>
     <string name="settings_chip">芯片</string>
     <string name="settings_chip_npu">%1$s · NPU</string>

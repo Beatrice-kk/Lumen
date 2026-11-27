@@ -9,6 +9,12 @@ val lab: File = rootProject.file("../lumen-lab")
 // -PnoLab leaves it out, to try a debug or profile build with only what a release has.
 val hasLab = lab.resolve("src/java").isDirectory && !providers.gradleProperty("noLab").isPresent
 
+// A locally archived Debug APK can carry both Git revisions without making Git a build dependency.
+val lumenCnBuildId = providers.gradleProperty("lumenCnBuildId").orNull.orEmpty()
+require(lumenCnBuildId.isEmpty() || Regex("[a-f0-9]{7,40} / [a-f0-9]{7,40}").matches(lumenCnBuildId)) {
+    "lumenCnBuildId must contain the Lumen and lumen-ai Git revisions"
+}
+
 /**
  * The release key stays outside the repository. Release builds are signed only when its password
  * is given, e.g. LUMEN_KEY_PASSWORD from the macOS Keychain; otherwise they come out unsigned.
@@ -29,6 +35,7 @@ android {
         targetSdk = 37
         versionCode = 14
         versionName = "0.5.0"
+        buildConfigField("String", "LUMEN_CN_BUILD_ID", "\"\"")
     }
 
     signingConfigs {
@@ -70,6 +77,7 @@ android {
         }
         debug {
             applicationIdSuffix = ".debug"
+            buildConfigField("String", "LUMEN_CN_BUILD_ID", "\"$lumenCnBuildId\"")
             // With the Lab: arm64 only, or its native runtimes add ~150 MB.
             if (hasLab) ndk { abiFilters += "arm64-v8a" }
         }
@@ -113,6 +121,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 
     // Per-app language (Android 13+, Settings → Apps → Lumen → Language): the list of languages is

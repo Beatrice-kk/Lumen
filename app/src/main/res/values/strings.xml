@@ -683,6 +683,7 @@
     <string name="settings_language">Language</string>
     <string name="settings_translate">Help Translate Lumen</string>
     <string name="settings_licenses">Open-Source Licenses</string>
+    <string name="settings_build_id">Build ID</string>
     <string name="settings_version">Version</string>
     <string name="settings_chip">Chip</string>
     <string name="settings_chip_npu">%1$s · NPU</string>

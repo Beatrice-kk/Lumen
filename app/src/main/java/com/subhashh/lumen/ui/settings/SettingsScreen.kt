@@ -1079,6 +1079,17 @@ private fun ColumnScope.AboutPage(
                 iconColor = Gray,
             )
         }
+        val buildId = com.subhashh.lumen.BuildConfig.LUMEN_CN_BUILD_ID
+        if (buildId.isNotEmpty()) {
+            Divider()
+            SettingsRow(
+                title = stringResource(R.string.settings_build_id),
+                value = buildId,
+                onClick = null,
+                icon = LumenIcons.Code,
+                iconColor = Gray,
+            )
+        }
         Divider()
         // The chip as Android reports it, and whether Lumen has NPU models for it: for bug reports.
         val chip = remember {
