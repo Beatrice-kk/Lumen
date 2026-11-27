@@ -156,6 +156,11 @@ internal class MainState(
     var wallpaperItem by mutableStateOf<MediaItem?>(null)
     /** The photo or video open in the editor, over the viewer. */
     var editItem by mutableStateOf<MediaItem?>(null)
+    var editFilter by mutableStateOf(com.subhashh.lumen.data.edit.PhotoFilter.None)
+    var memory by mutableStateOf<GalleryMemory?>(null)
+    var memoryDescription by mutableStateOf("")
+    var memoryRequest by mutableStateOf<String?>(null)
+    var memoryFailed by mutableStateOf(false)
     /** Items waiting for a new date from Adjust Date & Time. */
     var dateRequest by mutableStateOf<List<MediaItem>?>(null)
     /** Items waiting for Remind Me of This… (Developer Options → Photo Reminders). */

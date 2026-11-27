@@ -88,10 +88,11 @@ fun PhotoEditorScreen(
     withWriteAccess: (List<MediaItem>, () -> Unit) -> Unit,
     onDone: (message: String) -> Unit,
     onCancel: () -> Unit,
+    initialFilter: PhotoFilter = PhotoFilter.None,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var edit by remember { mutableStateOf(PhotoEdit()) }
+    var edit by remember(item, initialFilter) { mutableStateOf(PhotoEdit(filter = initialFilter)) }
     var tab by remember { mutableStateOf(PhotoTab.Crop) }
     var shape by remember { mutableStateOf(CropShape.Free) }
     var adjusting by remember { mutableStateOf(Adjustment.Exposure) }

@@ -146,6 +146,7 @@ internal fun BoxScope.MainPages(
     people: List<Pair<com.subhashh.lumen.ai.Person, MediaItem>>,
     timelinePlaces: Map<Long, GalleryPlace>,
     cities: List<GalleryPlace>,
+    discoverPage: @Composable () -> Unit,
     /** Material: the page Back leads to, and the pages behind that; and the gesture taking us there. */
     previous: PageNav?,
     trail: List<PageNav>,
@@ -372,7 +373,7 @@ internal fun BoxScope.MainPages(
                         onStopShowing = viewModel::stopShowing,
                     )
                 }
-                nav.tab == LumenTab.Discover && nav.openCollection == null -> Box(Modifier.fillMaxSize())
+                nav.tab == LumenTab.Discover && nav.openCollection == null -> discoverPage()
                 nav.tab == LumenTab.Library && nav.openCollection == null -> com.subhashh.lumen.ui.library.IndexShelf(
                     open = indexOpen && material && pick == null && selection == null,
                     top = gridPadding.calculateTopPadding(),
@@ -521,6 +522,8 @@ internal fun BoxScope.MainPages(
                                 ?: when (key) {
                                     AllPhotosAlbum -> stringResource(R.string.phase4_all_photos)
                                     DateAlbum -> searchDate?.let { stringResource(it.title) }
+                                    EditPhotosAlbum -> stringResource(R.string.phase4_edit_photos)
+                                    EditVideosAlbum -> stringResource(R.string.phase4_edit_videos)
                                     CameraAlbum -> stringResource(R.string.phase4_camera)
                                     RecordingsAlbum -> stringResource(R.string.phase4_recordings)
                                     MotionAlbum -> stringResource(R.string.phase4_motion)
@@ -573,7 +576,12 @@ internal fun BoxScope.MainPages(
                                 },
                             ),
                             transition = transition,
-                            onOpen = { index -> openViewer(key, index) },
+                            onOpen = { index ->
+                                if (key == EditPhotosAlbum || key == EditVideosAlbum) {
+                                    editFilter = com.subhashh.lumen.data.edit.PhotoFilter.None
+                                    editItem = items.getOrNull(index)
+                                } else openViewer(key, index)
+                            },
                         )
                     }
                 }

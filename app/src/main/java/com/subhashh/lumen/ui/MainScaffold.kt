@@ -316,6 +316,32 @@ private fun MainState.Scaffold(
         }
     }
     val timelinePlaces = timelinePlaces(administrativeMedia, libraryItems, gallery)
+    val discoverActive = gallery && tab == LumenTab.Discover && !searching && settingsPage == null && openCollection == null
+    val memories by produceState(emptyList<GalleryMemory>(), gallery, library, cities, people, documentItems) {
+        if (gallery && library != null) value = withContext(Dispatchers.Default) {
+            buildMemories(context, library, cities, people, documentItems)
+        } else value = emptyList()
+    }
+    LaunchedEffect(memoryRequest, discoverActive, library, cities, people, documentItems) {
+        val description = memoryRequest ?: return@LaunchedEffect
+        if (!discoverActive) {
+            memoryRequest = null
+            return@LaunchedEffect
+        }
+        val found = withContext(Dispatchers.Default) {
+            describedMemory(context, description, library.orEmpty(), cities, people, documentItems)
+        }
+        memoryRequest = null
+        memory = found
+        memoryFailed = found == null
+    }
+    LaunchedEffect(library, memory) {
+        val active = memory ?: return@LaunchedEffect
+        val stamps = withContext(Dispatchers.Default) {
+            library.orEmpty().associateBy { it.uri }
+        }
+        if (active.items.any { it.modified != stamps[it.uri]?.modified }) memory = null
+    }
     val search = searchResults(library, folders, people, allPeople, administrativeMedia)
     val searchSections = search.searchSections
     val smartPending = search.smartPending
@@ -335,6 +361,8 @@ private fun MainState.Scaffold(
             CollectionKeys.Library -> libraryItems
             AllPhotosAlbum -> library.orEmpty().asReversed()
             DateAlbum -> searchDate?.photos(library.orEmpty().asReversed(), java.time.ZoneId.systemDefault()).orEmpty()
+            EditPhotosAlbum -> library.orEmpty().asReversed().filterNot { it.isVideo }
+            EditVideosAlbum -> library.orEmpty().asReversed().filter { it.isVideo }
             CameraAlbum -> cameraItems
             RecordingsAlbum -> recordings
             MotionAlbum -> motionItems.orEmpty()
@@ -695,6 +723,30 @@ private fun MainState.Scaffold(
         index >= 0
     }
 
+    val discoverState = rememberLazyListState()
+    val discoverPage: @Composable () -> Unit = {
+        GalleryDiscover(
+            memories = memories, preview = library?.lastOrNull { !it.isVideo },
+            state = discoverState, contentPadding = gridPadding,
+            description = memoryDescription,
+            onDescriptionChange = {
+                memoryDescription = it
+                memoryRequest = null
+                memoryFailed = false
+            },
+            pending = memoryRequest != null, failed = memoryFailed,
+            onPlay = { memory = it },
+            onGenerate = {
+                memoryFailed = false
+                memoryRequest = memoryDescription.trim().takeIf { it.isNotBlank() }
+            },
+            onCollection = { openCollection = it },
+            onFilterEdit = { item, photoFilter ->
+                editFilter = photoFilter
+                editItem = item
+            },
+        )
+    }
     val galleryAlbumsState = rememberLazyListState()
     val galleryAlbumsPage: @Composable (Modifier) -> Unit = { pageModifier ->
         GalleryAlbums(
@@ -760,7 +812,7 @@ private fun MainState.Scaffold(
                     }
                 },
             ) {
-            MainPages(this@Scaffold, pick, library, allItems, excluded, hidden, hiddenAll, hiddenFolderList, utilities, folders, libraryItems, librarySections, openItems, collectionSections, months, years, selectedItems, searchSections, searchAlbums, personMatches, unnamedSubject, smartPending, search.sourceStatus, search.chineseSearchRequiresAccurate, smartSuggestions, searchSuggestions, chronological, scrollLabel, statusTop, navBottom, gridPadding, heroHeight, libraryGrid, collectionGrid, hiddenGrid, searchGrid, monthsList, yearsList, zoomBarScroll, transition, coverTransition, activity, exportLauncher, favoritesLauncher, importLauncher, itemsOf, personOf, heroWithLabel, setPicked, onGridColumns, onAlbumColumns, rememberSearch, toast, needsAllFiles, openHidden, openViewer, collectionsPage, peoplePage, people, timelinePlaces, cities, previousNav, navTrail, coverOpen && !searching && settingsPage == null, backGesture)
+            MainPages(this@Scaffold, pick, library, allItems, excluded, hidden, hiddenAll, hiddenFolderList, utilities, folders, libraryItems, librarySections, openItems, collectionSections, months, years, selectedItems, searchSections, searchAlbums, personMatches, unnamedSubject, smartPending, search.sourceStatus, search.chineseSearchRequiresAccurate, smartSuggestions, searchSuggestions, chronological, scrollLabel, statusTop, navBottom, gridPadding, heroHeight, libraryGrid, collectionGrid, hiddenGrid, searchGrid, monthsList, yearsList, zoomBarScroll, transition, coverTransition, activity, exportLauncher, favoritesLauncher, importLauncher, itemsOf, personOf, heroWithLabel, setPicked, onGridColumns, onAlbumColumns, rememberSearch, toast, needsAllFiles, openHidden, openViewer, collectionsPage, peoplePage, people, timelinePlaces, cities, discoverPage, previousNav, navTrail, coverOpen && !searching && settingsPage == null, backGesture)
             }
             if (!coverTransition.overViewer) CoverTransitionOverlay(coverTransition)
         }
@@ -865,6 +917,7 @@ private fun MainState.Scaffold(
         MainDialogs(this@Scaffold, pick, library, folders, allPeople, coverTransition, viewerOpen, selecting, activity, toast, endSelection, finish, withWriteAccess, toAlbum, updateAlbums, regroup, resetLock, runEncryption, showHidden)
 
         PhotoTransitionOverlay(transition)
+        memory?.takeIf { !AppLock.locked }?.let { GalleryMemoryPlayer(it, onClose = { memory = null }) }
         entrance?.let { exit ->
             com.subhashh.lumen.ui.onboarding.Entrance(exit, cellOf = { transition.cellRect(it) }, onDone = onEntranceDone)
         }

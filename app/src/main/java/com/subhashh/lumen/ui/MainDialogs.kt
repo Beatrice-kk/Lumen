@@ -325,7 +325,7 @@ internal fun BoxScope.MainDialogs(
             if (item.isVideo) {
                 com.subhashh.lumen.ui.theme.AlwaysDark { VideoEditorScreen(item, onDone = done, onCancel = { editItem = null }) }
             } else {
-                com.subhashh.lumen.ui.theme.AlwaysDark { PhotoEditorScreen(item, withWriteAccess = withWriteAccess, onDone = done, onCancel = { editItem = null }) }
+                com.subhashh.lumen.ui.theme.AlwaysDark { PhotoEditorScreen(item, initialFilter = editFilter, withWriteAccess = withWriteAccess, onDone = done, onCancel = { editItem = null }) }
             }
         }
 
