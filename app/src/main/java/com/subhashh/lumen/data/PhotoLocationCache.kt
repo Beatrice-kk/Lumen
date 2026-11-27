@@ -6,6 +6,7 @@ import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import android.net.Uri
+import android.provider.DocumentsContract
 import android.provider.MediaStore
 import java.io.File
 import kotlinx.coroutines.CancellationException
@@ -62,12 +63,15 @@ internal class PhotoLocationCache(
     suspend fun rememberDocument(context: Context, item: MediaItem, document: Uri): Boolean = withContext(Dispatchers.IO) {
         if (!ExternalMedia.isMediaStore(item.uri) || !canRead() || item.isVideo) return@withContext false
         val version = mediaVersion() ?: return@withContext false
-        val mapped = runCatching { MediaStore.getMediaUri(context, document) }.getOrNull() ?: return@withContext false
         val before = stamp(context, item.uri) ?: return@withContext false
-        if (ContentUris.parseId(mapped) != item.id || MediaStore.getVolumeName(mapped) != before.volume) return@withContext false
+        if (!matchesDocument(context, item.id, before, document)) {
+            logLocationStage(context, "documentLocation=unmatched")
+            return@withContext false
+        }
         val point = openExif(context, document).readLocation().point ?: return@withContext false
         if (!canRead() || mediaVersion() != version || stamp(context, item.uri) != before) return@withContext false
         save(version, mapOf(cacheKey(item) to Record(before.modified, before.bytes, point)))
+        logLocationStage(context, "documentLocation=stored")
         true
     }
 
@@ -190,13 +194,42 @@ internal class PhotoLocationCache(
         return ContentUris.withAppendedId(collection, item.id).toString()
     }
 
-    private data class Stamp(val volume: String, val modified: Long, val bytes: Long)
+    private data class Stamp(
+        val volume: String,
+        val modified: Long,
+        val bytes: Long,
+        val folder: String?,
+        val name: String?,
+    )
 
     private fun stamp(context: Context, uri: Uri): Stamp? = context.contentResolver.query(
-        uri, arrayOf(MediaStore.MediaColumns.VOLUME_NAME, MediaStore.MediaColumns.DATE_MODIFIED, MediaStore.MediaColumns.SIZE),
+        uri, arrayOf(
+            MediaStore.MediaColumns.VOLUME_NAME, MediaStore.MediaColumns.DATE_MODIFIED, MediaStore.MediaColumns.SIZE,
+            MediaStore.MediaColumns.RELATIVE_PATH, MediaStore.MediaColumns.DISPLAY_NAME,
+        ),
         null, null, null,
     )?.use { cursor ->
-        if (cursor.moveToFirst()) Stamp(cursor.getString(0), cursor.getLong(1), cursor.getLong(2)) else null
+        if (cursor.moveToFirst()) {
+            Stamp(cursor.getString(0), cursor.getLong(1), cursor.getLong(2), cursor.getString(3), cursor.getString(4))
+        } else null
+    }
+
+    private fun matchesDocument(context: Context, id: Long, expected: Stamp, document: Uri): Boolean {
+        val matchesMapping = runCatching {
+            val mapped = MediaStore.getMediaUri(context, document) ?: return@runCatching false
+            if (!ExternalMedia.isMediaStore(mapped) || ContentUris.parseId(mapped) != id) return@runCatching false
+            val volume = MediaStore.getVolumeName(mapped)
+            volume == expected.volume || (volume == MediaStore.VOLUME_EXTERNAL && stamp(context, mapped) == expected)
+        }.getOrDefault(false)
+        if (matchesMapping) return true
+        if (document.authority != "com.android.externalstorage.documents" || !DocumentsContract.isDocumentUri(context, document)) {
+            return false
+        }
+        val name = expected.name ?: return false
+        val volume = if (expected.volume == MediaStore.VOLUME_EXTERNAL_PRIMARY) "primary" else expected.volume
+        val relative = expected.folder?.trimEnd('/')?.takeIf { it.isNotEmpty() }?.let { "$it/$name" } ?: name
+        // The system storage provider identifies documents by volume and relative path.
+        return DocumentsContract.getDocumentId(document) == "$volume:$relative"
     }
 
     private companion object {
