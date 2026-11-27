@@ -188,7 +188,11 @@ internal fun PhotoPlacesScreen(
                 }) { Text(stringResource(R.string.places_clear_recovery)) }
             }
         },
-        confirmButton = { TextButton(onClick = addFolder) { Text(stringResource(R.string.places_authorize_folder)) } },
+        confirmButton = {
+            if (allowed) TextButton(onClick = addFolder) {
+                Text(stringResource(R.string.places_authorize_folder))
+            }
+        },
         dismissButton = { TextButton(onClick = { manageFolders = false }) { Text(stringResource(R.string.common_cancel)) } },
     )
     if (confirmClear) AlertDialog(
@@ -207,6 +211,7 @@ internal fun PhotoPlacesScreen(
                 scope.launch {
                     try {
                         cache.clearFolderRecovery()
+                        addedFolder = false
                         folderRevision++
                         confirmClear = false
                     } catch (error: CancellationException) {
