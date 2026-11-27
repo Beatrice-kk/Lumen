@@ -211,7 +211,7 @@ object MediaDetailsLoader {
             }
         }
         val modified = dateModified
-        if ((location.status == LocationStatus.IncompleteOriginal || location.status == LocationStatus.OriginalUnavailable) && modified != null) {
+        if (location.point == null && location.status != LocationStatus.PermissionRequired && modified != null) {
             val cached = try {
                 PhotoLocationCache(context).use { it.cachedPosition(item.copy(modified = modified / 1000, size = size)) }
             } catch (_: android.database.sqlite.SQLiteException) {

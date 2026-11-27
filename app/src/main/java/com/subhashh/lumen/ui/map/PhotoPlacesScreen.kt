@@ -1,6 +1,7 @@
 package com.subhashh.lumen.ui.map
 
 import android.Manifest
+import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -21,6 +22,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
@@ -58,6 +60,8 @@ import com.subhashh.lumen.R
 import com.subhashh.lumen.data.GeoPoint
 import com.subhashh.lumen.data.GridThumbnail
 import com.subhashh.lumen.data.LocatedMedia
+import com.subhashh.lumen.data.LocationFolder
+import com.subhashh.lumen.data.LocationRecoveryReport
 import com.subhashh.lumen.data.MediaItem
 import com.subhashh.lumen.data.PhotoLocationCache
 import com.subhashh.lumen.data.PhotoLocationSnapshot
@@ -94,13 +98,37 @@ internal fun PhotoPlacesScreen(
     val context = LocalContext.current
     var foreground by remember { mutableStateOf(false) }
     var allowed by remember { mutableStateOf(hasMediaLocationPermission(context)) }
+    var folders by remember { mutableStateOf(LocationFolder.granted(context)) }
+    var folderRevision by remember { mutableIntStateOf(0) }
+    var addedFolder by remember { mutableStateOf(false) }
+    var manageFolders by remember { mutableStateOf(false) }
+    var folderError by remember { mutableStateOf(false) }
     LifecycleResumeEffect(Unit) {
         foreground = true
         allowed = hasMediaLocationPermission(context)
+        folders = LocationFolder.granted(context)
         onPauseOrDispose { foreground = false }
     }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
         allowed = hasMediaLocationPermission(context)
+    }
+    val chooseFolder = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { response ->
+        val uri = response.data?.data
+        if (uri != null) {
+            val saved = runCatching { LocationFolder.remember(context, uri) }.getOrDefault(false)
+            folderError = !saved
+            if (saved) {
+                folders = LocationFolder.granted(context)
+                addedFolder = true
+                folderRevision++
+            }
+        }
+    }
+    val addFolder = {
+        manageFolders = false
+        chooseFolder.launch(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).addFlags(
+            Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION,
+        ))
     }
     val title = stringResource(R.string.collections_places)
     Column(
@@ -110,8 +138,9 @@ internal fun PhotoPlacesScreen(
         Text(title, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(vertical = 8.dp))
         if (active && foreground) {
             if (allowed && library != null) {
-                key(library) {
-                    PlacesContent(library, cache, onlineMaps, initialCamera, onCamera, onOpen)
+                key(library, folderRevision) {
+                    PlacesContent(library, cache, onlineMaps, initialCamera, onCamera, onOpen,
+                        folders.isNotEmpty(), addedFolder, { addedFolder = false }, { manageFolders = true })
                 }
             } else if (!allowed) {
                 PlacesMessage(stringResource(R.string.places_location_needed)) {
@@ -124,6 +153,30 @@ internal fun PhotoPlacesScreen(
             }
         }
     }
+    if (manageFolders) AlertDialog(
+        onDismissRequest = { manageFolders = false },
+        title = { Text(stringResource(R.string.places_recover)) },
+        text = {
+            Column {
+                Text(stringResource(R.string.places_recover_description))
+                if (folderError) Text(stringResource(R.string.places_folder_unsupported))
+                for (folder in folders) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(folder.label, Modifier.weight(1f))
+                        TextButton(onClick = {
+                            runCatching {
+                                context.contentResolver.releasePersistableUriPermission(folder.uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                            }
+                            folders = LocationFolder.granted(context)
+                            folderRevision++
+                        }) { Text(stringResource(R.string.common_remove)) }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = addFolder) { Text(stringResource(R.string.places_authorize_folder)) } },
+        dismissButton = { TextButton(onClick = { manageFolders = false }) { Text(stringResource(R.string.common_cancel)) } },
+    )
 }
 
 @Composable
@@ -134,22 +187,62 @@ private fun PlacesContent(
     initialCamera: CameraPosition?,
     onCamera: (CameraPosition) -> Unit,
     onOpen: (List<LocatedMedia>) -> Unit,
+    hasFolders: Boolean,
+    recoverOnEntry: Boolean,
+    onRecoveryStarted: () -> Unit,
+    onManageFolders: () -> Unit,
 ) {
     var listing by remember { mutableStateOf(false) }
     var request by remember { mutableIntStateOf(0) }
     var scanning by remember { mutableStateOf<Pair<Int, Int>?>(null) }
     var failed by remember { mutableStateOf(false) }
+    var recovery by remember { mutableStateOf<LocationRecoveryReport?>(null) }
+    var recovering by remember { mutableStateOf(false) }
+    var showReport by remember { mutableStateOf(false) }
+    if (recoverOnEntry) LaunchedEffect(Unit) {
+        request = -1
+        onRecoveryStarted()
+    }
     val snapshot by produceState<PhotoLocationSnapshot?>(null, request) {
         try {
             failed = false
-            value = if (request == 0) cache.cached(library) else cache.scan(library) { done, total -> scanning = done to total }
+            value = when {
+                request < 0 -> {
+                    recovering = true
+                    recovery = cache.recoverFolders(library) { recovery = it }
+                    cache.cached(library)
+                }
+                request == 0 -> cache.cached(library)
+                else -> cache.scan(library) { done, total -> scanning = done to total }
+            }
         } catch (error: CancellationException) {
             throw error
         } catch (_: Exception) {
             failed = true
         } finally {
             scanning = null
+            recovering = false
         }
+    }
+    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        TextButton(onClick = onManageFolders, enabled = !recovering) { Text(stringResource(R.string.places_recover)) }
+        if (hasFolders && !recovering && scanning == null) {
+            TextButton(onClick = { request = minOf(-1, request - 1) }) { Text(stringResource(R.string.places_recover_start)) }
+        }
+    }
+    recovery?.let { report ->
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(stringResource(R.string.places_recover_progress, report.processed, report.candidates, report.recovered), Modifier.weight(1f))
+            if (recovering) TextButton(onClick = { request = 0 }) { Text(stringResource(R.string.common_cancel)) }
+            else TextButton(onClick = { showReport = true }) { Text(stringResource(R.string.common_details)) }
+        }
+        if (showReport) AlertDialog(
+            onDismissRequest = { showReport = false },
+            title = { Text(stringResource(R.string.places_recover)) },
+            text = { Text(stringResource(R.string.places_recover_report, report.existing, report.absent, report.incomplete,
+                report.denied, report.unmatched, report.failed)) },
+            confirmButton = { TextButton(onClick = { showReport = false }) { Text(stringResource(R.string.common_done)) } },
+        )
     }
     val result = snapshot
     if (result == null || result.located.isEmpty()) {
@@ -167,7 +260,7 @@ private fun PlacesContent(
                 if (progress != null) TextButton(onClick = { request = 0 }) {
                     Text(stringResource(R.string.common_cancel))
                 }
-            } else if (failed || (result?.remaining ?: 0) > 0) {
+            } else if (!recovering && (failed || (result?.remaining ?: 0) > 0)) {
                 Button(onClick = { request++ }) { Text(stringResource(R.string.places_scan)) }
             }
         }
@@ -197,7 +290,7 @@ private fun PlacesContent(
             Text(status, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
             if (progress != null) {
                 TextButton(onClick = { request = 0 }) { Text(stringResource(R.string.common_cancel)) }
-            } else if (result.remaining > 0 || failed) {
+            } else if (!recovering && (result.remaining > 0 || failed)) {
                 TextButton(onClick = { request++ }) { Text(stringResource(R.string.places_scan)) }
             }
         }

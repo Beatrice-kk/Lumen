@@ -864,6 +864,13 @@
     <string name="places_city">城市</string>
     <string name="places_district">区县</string>
     <string name="places_no_admin_matches">暂无匹配的行政区。</string>
+    <string name="places_recover">恢复照片拍摄地点</string>
+    <string name="places_recover_description">授权读取相机文件夹后，可批量恢复 Lumen 可见照片的地点。恢复过程只在本机读取元数据。</string>
+    <string name="places_authorize_folder">授权相机文件夹</string>
+    <string name="places_folder_unsupported">请选择内部存储或 SD 卡上的相机子文件夹。</string>
+    <string name="places_recover_start">开始恢复</string>
+    <string name="places_recover_progress">已检查 %1$d / %2$d · 新恢复 %3$d</string>
+    <string name="places_recover_report">已有缓存：%1$d\n无 GPS：%2$d\nGPS 不完整：%3$d\n权限不足：%4$d\n无法匹配：%5$d\n读取失败：%6$d</string>
     <string name="places_scan">扫描拍摄位置</string>
     <string name="places_scan_description">读取图库中可见照片和视频的 GPS，位置结果缓存在本机。</string>
     <string name="places_location_needed">允许读取媒体位置信息，才能在地图上查看拍摄位置。</string>

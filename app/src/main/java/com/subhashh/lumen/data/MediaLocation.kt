@@ -60,19 +60,21 @@ internal fun readLocationOnly(context: Context, item: MediaItem): MediaLocation 
     if (!hasMediaLocationPermission(context)) return MediaLocation.missing(LocationStatus.PermissionRequired)
     val result = tryMetadataRead {
         val original = MediaStore.setRequireOriginal(item.uri)
-        if (item.isVideo) {
-            MediaMetadataRetriever().use { retriever ->
-                retriever.setDataSource(context, original)
-                readVideoLocation(context, original, item.mimeType, retriever)
-            }
-        } else {
-            openExif(context, original).readLocation()
-        }
+        readLocationFromUri(context, item, original)
     }
     return result.value ?: MediaLocation.missing(
         if (result.locationFailure == LocationStatus.Invalid) LocationStatus.Invalid else LocationStatus.OriginalUnavailable,
     )
 }
+
+/** Uses the location format for the media on either an original MediaStore URI or a SAF document. */
+internal fun readLocationFromUri(context: Context, item: MediaItem, source: Uri): MediaLocation =
+    if (item.isVideo) {
+        MediaMetadataRetriever().use { retriever ->
+            retriever.setDataSource(context, source)
+            readVideoLocation(context, source, item.mimeType, retriever)
+        }
+    } else openExif(context, source).readLocation()
 
 internal fun <T : Any> readMetadataSource(
     uri: Uri,

@@ -7,6 +7,7 @@ import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import android.net.Uri
 import android.provider.DocumentsContract
+import android.provider.DocumentsContract.Document
 import android.provider.MediaStore
 import java.io.File
 import kotlinx.coroutines.CancellationException
@@ -21,12 +22,12 @@ internal data class PhotoLocationSnapshot(val located: List<LocatedMedia>, val r
 
 /** Local cache of the visible library. Opening Places reads the cache only. */
 internal class PhotoLocationCache(
-    context: Context,
+    private val context: Context,
     private val canRead: () -> Boolean = { hasMediaLocationPermission(context) },
     private val mediaVersion: () -> String? = { storeVersion(context) },
     private val readLocation: (MediaItem) -> MediaLocation = { readLocationOnly(context, it) },
 ) : SQLiteOpenHelper(context, File(context.noBackupFilesDir, "photo-locations.db").absolutePath, null, 1) {
-    private data class Record(val modified: Long, val bytes: Long, val point: GeoPoint?) {
+    private data class Record(val modified: Long, val bytes: Long, val point: GeoPoint?, val sourceTree: String? = null) {
         fun matches(item: MediaItem) = modified == item.modified && bytes == item.size
     }
 
@@ -39,25 +40,131 @@ internal class PhotoLocationCache(
         )
     }
 
-    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        // Rebuild this derived cache if its schema changes.
-        db.execSQL("DROP TABLE positions")
-        onCreate(db)
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+
+    override fun onOpen(db: SQLiteDatabase) {
+        super.onOpen(db)
+        db.execSQL(
+            """CREATE TABLE IF NOT EXISTS folder_positions (uri TEXT PRIMARY KEY NOT NULL, store_version TEXT NOT NULL,
+               modified INTEGER NOT NULL, bytes INTEGER NOT NULL, latitude REAL, longitude REAL, source_tree TEXT NOT NULL)""",
+        )
     }
 
     suspend fun cachedPosition(item: MediaItem): GeoPoint? = withContext(Dispatchers.IO) {
         if (!ExternalMedia.isMediaStore(item.uri) || !canRead()) return@withContext null
         val version = mediaVersion() ?: return@withContext null
-        readableDatabase.query(
-            "positions", arrayOf("latitude", "longitude"),
-            "uri = ? AND store_version = ? AND modified = ? AND bytes = ?",
-            arrayOf(cacheKey(item), version, item.modified.toString(), item.size.toString()),
-            null, null, null,
+        val grants = treeKeys()
+        val selection = "uri = ? AND store_version = ? AND modified = ? AND bytes = ?"
+        val args = arrayOf(cacheKey(item), version, item.modified.toString(), item.size.toString())
+        readableDatabase.rawQuery(
+            "SELECT latitude, longitude, NULL FROM positions WHERE $selection UNION ALL " +
+                "SELECT latitude, longitude, source_tree FROM folder_positions WHERE $selection",
+            args + args,
         ).use { cursor ->
-            if (!cursor.moveToFirst() || cursor.isNull(0) || cursor.isNull(1) || !canRead()) null
-            else GeoPoint(cursor.getDouble(0), cursor.getDouble(1))
+            while (cursor.moveToNext()) {
+                if (!cursor.isNull(0) && !cursor.isNull(1) && canRead() &&
+                    (cursor.isNull(2) || cursor.getString(2) in grants)) {
+                    return@withContext GeoPoint(cursor.getDouble(0), cursor.getDouble(1))
+                }
+            }
+            null
         }
     }
+
+    suspend fun recoverFolders(
+        visible: List<MediaItem>,
+        onProgress: (LocationRecoveryReport) -> Unit,
+    ): LocationRecoveryReport = withContext(Dispatchers.IO) {
+        write.withLock {
+            val folders = LocationFolder.granted(context)
+            val items = eligible(visible).filter { item -> folders.any { it.includes(item.relativePath) } }
+            val version = mediaVersion()
+            var report = LocationRecoveryReport(items.size)
+            if (!canRead() || version == null) return@withLock report.copy(denied = items.size)
+            val known = read(version)
+            val batch = LinkedHashMap<String, Record>()
+            fun flush() {
+                if (!canRead() || mediaVersion() != version) return
+                val grants = treeKeys()
+                val permitted = batch.filterValues { it.sourceTree in grants }
+                if (permitted.isNotEmpty()) save(version, permitted)
+                batch.clear()
+            }
+            onProgress(report)
+            try {
+                for (item in items) {
+                    ensureActive()
+                    val key = cacheKey(item)
+                    val prior = known[key]?.takeIf { it.matches(item) }
+                    val outcome = if (prior != null && (prior.point != null || prior.sourceTree != null)) {
+                        RecoveryResult.Existing
+                    } else if (!canRead()) {
+                        RecoveryResult.Denied
+                    } else {
+                        try {
+                            val before = stamp(context, item.uri)
+                            val folder = folders.firstOrNull { it.volume == before?.volume && it.includes(item.relativePath) }
+                            val doc = folder?.document(item.relativePath, item.name)
+                            val original = doc?.let(::documentRevision)
+                            if (before == null || folder == null || doc == null || original == null ||
+                                before.modified != item.modified || before.bytes != item.size ||
+                                before.folder != item.relativePath || before.name != item.name ||
+                                original.first != before.bytes || original.second / 1000 != before.modified ||
+                                !matchesDocument(context, item.id, before, doc)) {
+                                RecoveryResult.Unmatched
+                            } else {
+                                val location = readLocationFromUri(context, item, doc)
+                                if (documentRevision(doc) != original || stamp(context, item.uri) != before) {
+                                    RecoveryResult.Unmatched
+                                } else when (location.status) {
+                                    LocationStatus.Available, LocationStatus.Absent -> {
+                                        batch[key] = Record(item.modified, item.size, location.point, folder.uri.toString())
+                                        if (location.point != null) RecoveryResult.Recovered else RecoveryResult.Absent
+                                    }
+                                    LocationStatus.IncompleteOriginal, LocationStatus.Invalid -> RecoveryResult.Incomplete
+                                    LocationStatus.PermissionRequired -> RecoveryResult.Denied
+                                    else -> RecoveryResult.Failed
+                                }
+                            }
+                        } catch (error: CancellationException) {
+                            throw error
+                        } catch (_: SecurityException) {
+                            RecoveryResult.Denied
+                        } catch (_: Exception) {
+                            RecoveryResult.Failed
+                        }
+                    }
+                    report = when (outcome) {
+                        RecoveryResult.Existing -> report.copy(existing = report.existing + 1)
+                        RecoveryResult.Recovered -> report.copy(recovered = report.recovered + 1)
+                        RecoveryResult.Absent -> report.copy(absent = report.absent + 1)
+                        RecoveryResult.Incomplete -> report.copy(incomplete = report.incomplete + 1)
+                        RecoveryResult.Denied -> report.copy(denied = report.denied + 1)
+                        RecoveryResult.Unmatched -> report.copy(unmatched = report.unmatched + 1)
+                        RecoveryResult.Failed -> report.copy(failed = report.failed + 1)
+                    }.let { it.copy(processed = it.processed + 1) }
+                    if (report.processed % 32 == 0 || report.processed == report.candidates) {
+                        flush()
+                        onProgress(report)
+                    }
+                }
+            } catch (error: CancellationException) {
+                if (batch.isNotEmpty()) runCatching { flush() }
+                throw error
+            }
+            report
+        }
+    }
+
+    private enum class RecoveryResult { Existing, Recovered, Absent, Incomplete, Denied, Unmatched, Failed }
+
+    private fun documentRevision(uri: Uri): Pair<Long, Long>? = context.contentResolver.query(
+        uri, arrayOf(Document.COLUMN_SIZE, Document.COLUMN_LAST_MODIFIED), null, null, null,
+    )?.use {
+        if (!it.moveToFirst() || it.isNull(0) || it.isNull(1)) null else it.getLong(0) to it.getLong(1)
+    }
+
+    private fun treeKeys(): Set<String> = LocationFolder.granted(context).mapTo(HashSet()) { it.uri.toString() }
 
     /** Remembers only a user-selected document that Android maps to this same library item. */
     suspend fun rememberDocument(context: Context, item: MediaItem, document: Uri): Boolean = withContext(Dispatchers.IO) {
@@ -141,15 +248,22 @@ internal class PhotoLocationCache(
             }
         }
 
-    private fun read(version: String): Map<String, Record> = readableDatabase.query(
-        "positions", arrayOf("uri", "modified", "bytes", "latitude", "longitude"),
-        "store_version = ?", arrayOf(version), null, null, null,
+    private fun read(version: String, grants: Set<String> = treeKeys()): Map<String, Record> = readableDatabase.rawQuery(
+        "SELECT uri, modified, bytes, latitude, longitude, NULL FROM positions WHERE store_version = ? UNION ALL " +
+            "SELECT uri, modified, bytes, latitude, longitude, source_tree FROM folder_positions WHERE store_version = ?",
+        arrayOf(version, version),
     ).use { cursor ->
         buildMap {
             while (cursor.moveToNext()) {
+                val tree = cursor.getString(5)
+                if (tree != null && tree !in grants) continue
                 val point = if (cursor.isNull(3) || cursor.isNull(4)) null
                 else GeoPoint(cursor.getDouble(3), cursor.getDouble(4))
-                put(cursor.getString(0), Record(cursor.getLong(1), cursor.getLong(2), point))
+                val key = cursor.getString(0)
+                val record = Record(cursor.getLong(1), cursor.getLong(2), point, tree)
+                val existing = get(key)
+                if (existing == null || record.modified > existing.modified ||
+                    (record.modified == existing.modified && existing.point == null)) put(key, record)
             }
         }
     }
@@ -163,15 +277,21 @@ internal class PhotoLocationCache(
                 put("bytes", record.bytes)
                 put("latitude", record.point?.latitude)
                 put("longitude", record.point?.longitude)
+                if (record.sourceTree != null) put("source_tree", record.sourceTree)
             }
-            insertWithOnConflict("positions", null, values, SQLiteDatabase.CONFLICT_REPLACE)
+            val table = if (record.sourceTree != null) "folder_positions" else "positions"
+            check(insertWithOnConflict(table, null, values, SQLiteDatabase.CONFLICT_REPLACE) != -1L)
         }
     }
 
     private fun prune(version: String, visible: List<MediaItem>, keys: Set<String>) = transaction {
         val current = visible.mapTo(HashSet(), ::cacheKey)
         delete("positions", "store_version != ?", arrayOf(version))
-        for (stale in keys) if (stale !in current) delete("positions", "uri = ?", arrayOf(stale))
+        delete("folder_positions", "store_version != ?", arrayOf(version))
+        for (stale in keys) if (stale !in current) {
+            delete("positions", "uri = ?", arrayOf(stale))
+            delete("folder_positions", "uri = ?", arrayOf(stale))
+        }
     }
 
     private fun transaction(action: SQLiteDatabase.() -> Unit) {

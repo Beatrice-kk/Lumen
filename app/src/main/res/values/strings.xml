@@ -1169,6 +1169,13 @@
     <string name="places_city">City</string>
     <string name="places_district">District</string>
     <string name="places_no_admin_matches">No matching administrative areas.</string>
+    <string name="places_recover">Recover photo locations</string>
+    <string name="places_recover_description">Allow read access to a camera folder to recover locations for photos visible in Lumen. Recovery reads metadata on this device.</string>
+    <string name="places_authorize_folder">Authorize camera folder</string>
+    <string name="places_folder_unsupported">Choose a folder on the device’s internal storage or SD card.</string>
+    <string name="places_recover_start">Start recovery</string>
+    <string name="places_recover_progress">%1$d / %2$d checked · %3$d recovered</string>
+    <string name="places_recover_report">Cached: %1$d\nNo GPS: %2$d\nIncomplete GPS: %3$d\nPermission denied: %4$d\nCould not match: %5$d\nRead failed: %6$d</string>
     <string name="places_scan">Scan photo locations</string>
     <string name="places_scan_description">Read GPS from photos and videos visible in your library. Location results are cached on this device.</string>
     <string name="places_location_needed">Allow access to media locations to see your photos on the map.</string>

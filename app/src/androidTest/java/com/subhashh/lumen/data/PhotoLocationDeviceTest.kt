@@ -13,6 +13,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -73,6 +74,40 @@ class PhotoLocationDeviceTest {
 
     private fun hash(bytes: ByteArray): String =
         MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+
+    @Test fun authorizedFoldersRecoverRealVisibleMediaAndReuseTheCache() = runBlocking {
+        val folders = LocationFolder.granted(context)
+        assertTrue("The device test needs an explicitly authorized camera folder", folders.isNotEmpty())
+        val exclusions = LumenPrefs(context).exclusions
+        val visible = MediaRepository(context).loadLibrary().filterNot { exclusions.covers(it) }
+            .filter { item -> folders.any { it.includes(item.relativePath) } }.takeLast(32)
+        assertTrue(visible.isNotEmpty())
+        val temp = Files.createTempDirectory(context.cacheDir.toPath(), "folder-locations-").toFile()
+        val isolated = object : ContextWrapper(context) {
+            override fun getNoBackupFilesDir(): File = temp
+        }
+        try {
+            val initial = PhotoLocationCache(isolated).use { cache ->
+                val report = cache.recoverFolders(visible) {}
+                android.util.Log.i("LumenFolderTest", report.toString())
+                assertEquals(visible.size, report.processed)
+                assertTrue(report.recovered > 0)
+                val visibleIds = visible.map { it.id }.toSet()
+                cache.cached(visible).located.also {
+                    assertEquals(report.recovered, it.size)
+                    assertTrue(it.all { row -> row.item.id in visibleIds })
+                }
+            }
+            PhotoLocationCache(isolated).use { cache ->
+                assertEquals(initial, cache.cached(visible).located)
+                assertEquals(0, cache.recoverFolders(visible) {}.recovered)
+                assertEquals(initial.first().point, cache.cachedPosition(initial.first().item))
+                assertNull(cache.cachedPosition(initial.first().item.copy(modified = 0)))
+            }
+        } finally {
+            temp.deleteRecursively()
+        }
+    }
 
     @Test fun cachesPublicLocationsAndMatchesChineseNamesAfterReopening() = runBlocking {
         val photos = fixtures().filterNot { it.isVideo }
