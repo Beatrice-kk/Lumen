@@ -137,6 +137,20 @@ data class SearchSection(
     }
 }
 
+/** Preserve membership in each source and deduplicate only the combined list. */
+internal fun resultsForSource(sections: List<SearchSection>, filter: SearchSourceFilter): SearchSection {
+    return when (filter) {
+        SearchSourceFilter.Ocr -> sections.first { it.id == SearchSection.Text }.let { text ->
+            text.copy(id = SearchSection.Ocr, items = text.items.distinctBy { it.id }.sortedByDescending { it.takenAt })
+        }
+        SearchSourceFilter.Visual -> sections.first { it.id == SearchSection.Smart }.let { smart ->
+            smart.copy(id = SearchSection.Visual, items = smart.items.distinctBy { it.id }.sortedByDescending { smart.scores[it.id] })
+        }
+        SearchSourceFilter.All -> SearchSection(SearchSection.All, 0, sections.flatMap { it.items }.distinctBy { it.id },
+            sections.first { it.id == SearchSection.Smart }.scores)
+    }
+}
+
 /** Sections with something to show; Smart Search's (or the one list) also while it's still looking. */
 fun visibleSections(sections: List<SearchSection>, lookingInside: Boolean) =
     sections.filter { it.items.isNotEmpty() || (lookingInside && (it.id == SearchSection.Smart || it.id == SearchSection.All)) }
@@ -245,8 +259,6 @@ fun SearchScreen(
     }
     // Where each cell was last placed, so a tap outside the active section can still fly from it.
     val placed = remember { HashMap<String, LayoutCoordinates>() }
-    // Debug and profile builds (".debug"): Smart Search's scores on its cells, to tune its cutoff.
-
     val order = SearchOrder.current
     val shown = remember(sections, lookingInside, order) {
         sections?.let { visibleSections(it, lookingInside) }.orEmpty().map { it.ordered() }

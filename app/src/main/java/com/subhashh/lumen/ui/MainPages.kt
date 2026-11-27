@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.LazyGridState
@@ -250,7 +251,7 @@ internal fun BoxScope.MainPages(
                         top = statusTop + (if (material) 8.dp else if (searchQuery.isBlank()) 72.dp else 116.dp),
                         bottom = navBottom + (if (material) 130.dp else 96.dp),
                     ),
-                    modifier = if (gallery) Modifier.padding(top = searchTop).clipToBounds() else Modifier,
+                    modifier = if (gallery) Modifier.padding(top = searchTop).imePadding().clipToBounds() else Modifier,
                     topPeople = people,
                     selection = selection.takeIf { pick == null },
                     onSelectionChange = { section, chosen ->
@@ -542,6 +543,7 @@ internal fun BoxScope.MainPages(
                                     EditVideosAlbum -> stringResource(R.string.phase4_edit_videos)
                                     CameraAlbum -> stringResource(R.string.phase4_camera)
                                     RecordingsAlbum -> stringResource(R.string.phase4_recordings)
+                                    CutoutAlbum -> stringResource(R.string.phase4_cutout)
                                     MotionAlbum -> stringResource(R.string.phase4_motion)
                                     else -> null
                                 }
@@ -568,8 +570,8 @@ internal fun BoxScope.MainPages(
                             showMonth = sort == LibrarySort.Date || key == CollectionKeys.RecentlyDeleted,
                             scrollLabel = if (key == CollectionKeys.RecentlyDeleted) { item -> ScrollMonth.format(java.util.Date(item.takenAt)) } else scrollLabel,
                             gridState = collectionGrid,
-                            contentPadding = PaddingValues(top = if (cover != null) heroHeight + 2.dp else statusTop + 152.dp, bottom = navBottom + 96.dp),
-                            titleTopPadding = 64.dp,
+                            contentPadding = PaddingValues(top = if (cover != null) heroHeight + 2.dp else statusTop + (if (gallery) 131.dp else 152.dp), bottom = navBottom + 96.dp),
+                            titleTopPadding = if (gallery) 55.dp else 64.dp,
                             showHeader = docQuery == null,
                             topContent = if (docQuery == null) null else { headerModifier ->
                                 com.subhashh.lumen.ui.collections.DocumentsHeader(

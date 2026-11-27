@@ -174,6 +174,7 @@ internal class MainState(
     var personNameSuggestion by mutableStateOf<String?>(null)
     /** The section the viewer was opened from: it pages through that section. */
     var searchSection by searchSectionState
+    var searchViewerItems by mutableStateOf<List<MediaItem>?>(null)
     var recentSearches by mutableStateOf(prefs.recentSearches)
     // Date headers (Settings → Library), only when the grid is in date order.
     var sectionMode by mutableStateOf(prefs.sectionMode)

@@ -67,6 +67,8 @@ internal val galleryKinds = listOf(
     R.string.phase4_vehicles to "vehicles",
     R.string.phase4_documents to "document",
     R.string.phase4_ids to "identity document",
+    R.string.phase4_bank_card to "bank card",
+    R.string.phase4_business_card to "business card",
     R.string.phase4_campus to "campus",
     R.string.phase4_pets to "pets",
 ) + DocumentKinds
@@ -80,7 +82,7 @@ internal fun MediaItem.isScreenRecording(): Boolean = isVideo && relativePath
 
 internal fun MediaItem.isGalleryCamera(): Boolean = !isScreenshot && !isScreenRecording() &&
     relativePath.lowercase(Locale.ROOT).split('/').let { parts ->
-        parts.firstOrNull() == "dcim" && parts.getOrNull(1) in setOf("camera", "opencamera", "100andro")
+        parts.firstOrNull() == "dcim" && parts.getOrNull(1) in setOf("", "camera", "live", "opencamera", "100andro")
     }
 
 internal fun MediaCollection.isAppAlbum(managed: Set<String>): Boolean {

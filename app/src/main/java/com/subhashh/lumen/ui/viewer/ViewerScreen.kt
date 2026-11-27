@@ -1385,7 +1385,7 @@ private fun VideoControls(backdrop: Backdrop, player: Player) {
     Row(
         Modifier
             .fillMaxWidth()
-            .glass(backdrop, shape = RoundedCornerShape(50))
+            .glass(backdrop, shape = if (Lumen.flyme) Lumen.shapes.field else RoundedCornerShape(50))
             .padding(start = 4.dp, end = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -1463,7 +1463,7 @@ private fun CaptionsButton(backdrop: Backdrop, on: Boolean, onClick: () -> Unit)
         Modifier
             .size(44.dp)
             .pressable(onClick, pressedScale = 0.85f, shape = CircleShape)
-            .glass(backdrop, shape = RoundedCornerShape(50)),
+            .glass(backdrop, shape = if (Lumen.flyme) Lumen.shapes.field else RoundedCornerShape(50)),
         contentAlignment = Alignment.Center,
     ) {
         Text(

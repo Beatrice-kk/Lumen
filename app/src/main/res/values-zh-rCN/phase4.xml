@@ -65,8 +65,11 @@
     <string name="phase4_filters">试用滤镜</string>
     <string name="phase4_filter_original">原图</string>
     <string name="phase4_filter_mono">黑白</string>
-    <string name="phase4_filter_bright">明亮</string>
     <string name="phase4_filter_vivid">鲜艳</string>
-    <string name="phase4_motion_and_cutout">动态照片与主体抠图</string>
     <string name="phase4_generate_memory">生成回忆</string>
+    <string name="phase4_bank_card">银行卡</string>
+    <string name="phase4_business_card">名片</string>
+    <string name="phase4_cutout">主体抠图</string>
+    <string name="phase4_cutout_hint">打开照片后，长按主体即可抠图。</string>
+    <string name="phase4_memory_issue">无法加载这张照片。</string>
 </resources>

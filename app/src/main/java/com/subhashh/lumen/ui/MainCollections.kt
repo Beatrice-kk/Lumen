@@ -124,7 +124,13 @@ internal fun MainState.collectionPages(
         if ((!material && !gallery) || ids.isEmpty() || com.subhashh.lumen.ai.ModelDownloads.installed(context) == null) return@produceState
         val found = LinkedHashMap<String, List<Pair<Long, Float>>>()
         for ((_, query) in if (gallery) galleryKinds.distinctBy { it.second } else com.subhashh.lumen.ui.collections.DocumentKinds) {
-            val matches = com.subhashh.lumen.ai.SmartSearch.search(context, query)?.hits.orEmpty().filter { it.mediaId in ids }
+            val matches = try {
+                com.subhashh.lumen.ai.SmartSearch.search(context, query)?.hits.orEmpty().filter { it.mediaId in ids }
+            } catch (error: kotlinx.coroutines.CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                break
+            }
             if (matches.isEmpty()) continue
             found[query] = matches.map { it.mediaId to it.score }
             // Each kind appears as it's found, rather than all at the end.
@@ -146,7 +152,8 @@ internal fun MainState.collectionPages(
         }
     }
     val collectionsPage: @Composable (Modifier) -> Unit = { pageModifier ->
-        if (gallery && openCollection !in listOf(AllFolders, AppFolders)) galleryAlbumsPage(pageModifier)
+        val folderList = openCollection?.takeIf { it == AllFolders || it == AppFolders } ?: albumParent
+        if (gallery && folderList == null) galleryAlbumsPage(pageModifier)
         else if (material) com.subhashh.lumen.ui.collections.MaterialCollectionsScreen(
             columns = albumColumns,
             onColumnsChange = onAlbumColumns,
@@ -167,14 +174,14 @@ internal fun MainState.collectionPages(
                 if (key == CollectionKeys.Hidden) openHidden() else openCollectionFromCard(key)
             },
         ) else CollectionsScreen(
-            title = albumSelection?.let { albumSelectionTitle(it.size, folders = false) } ?: stringResource(if (openCollection == AppFolders) R.string.phase4_app_albums else R.string.main_collections),
+            title = albumSelection?.let { albumSelectionTitle(it.size, folders = false) } ?: stringResource(if (folderList == AppFolders) R.string.phase4_app_albums else R.string.main_collections),
             columns = albumColumns,
             onColumnsChange = onAlbumColumns,
             selection = albumSelection,
             onSelectionChange = { if (pick == null) albumSelection = it },
             utilities = if (gallery) emptyList() else utilities,
             hiddenLockSet = lockSet,
-            folders = if (openCollection == AppFolders) appFolders else folders,
+            folders = if (folderList == AppFolders) appFolders else folders,
             people = if (gallery) emptyList() else people,
             gridState = collectionsGrid,
             contentPadding = PaddingValues(top = statusTop + 16.dp, bottom = navBottom + 96.dp),

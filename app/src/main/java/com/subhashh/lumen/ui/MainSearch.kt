@@ -56,11 +56,13 @@ internal fun MainState.searchResults(
             value = library?.let { withContext(Dispatchers.Default) { SearchIndex.build(it) } }
         }
     }
-    val keywordResults by key(searching, searchIndex, searchQuery) { produceState<List<MediaItem>?>(null) {
-        if (!searching || searchQuery.isBlank()) return@produceState
-        val index = searchIndex ?: return@produceState
-        value = withContext(Dispatchers.Default) { index.search(searchQuery) }
-    } }
+    val keywordResults by key(searching, searchIndex, searchQuery) {
+        produceState<List<MediaItem>?>(null) {
+            if (!searching || searchQuery.isBlank()) return@produceState
+            val index = searchIndex ?: return@produceState
+            value = withContext(Dispatchers.Default) { index.search(searchQuery) }
+        }
+    }
     // "Quoted phrases": only items whose read text or caption has exactly that, like Google Photos.
     val queryPhrases = remember(searchQuery) { com.subhashh.lumen.ai.QueryParts.phrases(searchQuery) }
     val locationMatches by key(administrativeMedia, searchQuery, queryPhrases) {
@@ -160,15 +162,12 @@ internal fun MainState.searchResults(
                 scores = smartHits.orEmpty().associate { it.mediaId to it.score }),
         )
     }
-    val searchSections = remember(sources, searchFilter, searchDetails) {
+    val galleryStyle = com.subhashh.lumen.ui.theme.Lumen.flyme
+    val searchSections = remember(sources, searchFilter, searchDetails, galleryStyle) {
         sources?.let { sections ->
-            when (searchFilter) {
-                SearchSourceFilter.Ocr -> listOf(sections.first { it.id == SearchSection.Text }.copy(id = SearchSection.Ocr))
-                SearchSourceFilter.Visual -> listOf(sections.first { it.id == SearchSection.Smart }.copy(id = SearchSection.Visual))
-                SearchSourceFilter.All -> if (searchDetails) sections else listOf(
-                    SearchSection(SearchSection.All, 0, sections.flatMap { it.items }.distinctBy { it.id }),
-                )
-            }
+            if (searchDetails && !galleryStyle && searchFilter == SearchSourceFilter.All) sections
+            else listOf(com.subhashh.lumen.ui.search.resultsForSource(sections, searchFilter))
+
         }
     }
     val ocrInstalled = remember(searching, modelRevision) { com.subhashh.lumen.ai.OcrModel.installed(context) }
@@ -219,8 +218,8 @@ internal fun MainState.searchResults(
     }
     // Suggested searches from what this library has (Smart Search), each with its best photo;
     // a different handful each time Search opens.
-    val smartSuggestions by produceState<List<Pair<String, MediaItem>>>(emptyList(), searching, library) {
-        if (!searching) return@produceState
+    val smartSuggestions by produceState<List<Pair<String, MediaItem>>>(emptyList(), searching, library, galleryStyle) {
+        if (!searching || galleryStyle) return@produceState
         value = withContext(Dispatchers.IO) {
             val model = com.subhashh.lumen.ai.ModelDownloads.installed(context) ?: return@withContext emptyList()
             val byId = library.orEmpty().associateBy { it.id }

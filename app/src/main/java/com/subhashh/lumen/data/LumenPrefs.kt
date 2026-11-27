@@ -38,7 +38,7 @@ class LumenPrefs(context: Context) {
 
     /** Grid columns, shared by the Library and albums. */
     var galleryColumns: Int
-        get() = prefs.getInt("cn_gallery_columns", 4)
+        get() = prefs.getInt("cn_gallery_columns", 4).takeIf { it in listOf(1, 2, 3, 4, 5, 6, 8) } ?: 4
         set(value) = prefs.edit { putInt("cn_gallery_columns", value) }
 
     var gridColumns: Int
@@ -480,7 +480,6 @@ class LumenPrefs(context: Context) {
         const val KeyCreated = "created_albums"
         const val KeyAppearance = "appearance"
         const val KeyCnDesignStyle = "cn_design_style"
-        const val KeyDesignStyle = "design_style"
         const val KeyMaterialAccent = "material_accent"
         const val KeyMaterialPalette = "material_palette"
         const val KeyPureBlack = "pure_black"

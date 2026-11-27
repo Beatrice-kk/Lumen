@@ -75,11 +75,19 @@ internal fun BoxScope.MainViewer(
 ) {
     with(s) {
         viewerSource?.let { source -> key(viewerSession) {
-            val list = remember(source, library, trash, searchSections, searchSection) { itemsOf(source) }
+            val list = remember(source, library, trash, searchSections, searchSection, searchViewerItems) {
+                if (source == CollectionKeys.Search) {
+                    val visible = library.orEmpty().associateBy { it.id }
+                    searchViewerItems?.mapNotNull { visible[it.id] } ?: itemsOf(source)
+                } else itemsOf(source)
+            }
             val grid = when (source) {
                 CollectionKeys.Library -> libraryGrid
                 CollectionKeys.Search -> searchGrid
                 else -> collectionGrid
+            }
+            LaunchedEffect(source) {
+                if (source == CutoutAlbum) toast(context.getString(com.subhashh.lumen.R.string.phase4_cutout_hint))
             }
             ViewerScreen(
                 items = list,
@@ -93,6 +101,7 @@ internal fun BoxScope.MainViewer(
                     viewerSource = null
                     slideshowOf = null
                     settingsPage = null
+                    searchFilter = com.subhashh.lumen.ui.search.SearchSourceFilter.All
                     searchQuery = query
                     searching = true
                 },
@@ -133,6 +142,7 @@ internal fun BoxScope.MainViewer(
                 onClose = { exit ->
                     viewerSource = null
                     slideshowOf = null
+                    searchViewerItems = null
                     val item = list.getOrNull(exit.index)
                     val from = exit.photoRect
                     if (item != null && from != null && !reduceMotion) {
@@ -146,14 +156,21 @@ internal fun BoxScope.MainViewer(
                                 CollectionKeys.Search -> {
                                     // Paged past the section's first row: open it, so the photo has a cell to land in.
                                     val section = searchSection
-                                    if (section != null && exit.index >= searchColumns && section !in searchExpanded) {
+                                    val currentIndex = searchSections?.firstOrNull { it.id == section }?.ordered()?.items
+                                        ?.indexOfFirst { it.id == item.id } ?: -1
+                                    if (currentIndex < 0) {
+                                        transition.land(exit.velocity)
+                                        return@launch
+                                    }
+                                    if (section != null && currentIndex >= searchColumns && section !in searchExpanded &&
+                                        section !in SearchSection.fullGrid) {
                                         searchExpanded = searchExpanded + section
                                         withFrameNanos { } // lay the opened section out first
                                     }
                                     searchGridIndex(
                                         searchAlbums.isNotEmpty(), personMatches.isNotEmpty() || unnamedSubject != null,
                                         searchSections.orEmpty(), smartPending,
-                                        searchExpanded, searchColumns, section.orEmpty(), exit.index,
+                                        searchExpanded, searchColumns, section.orEmpty(), currentIndex,
                                     )
                                 }
                                 else -> collectionSections?.gridIndexOf(exit.index) ?: exit.index

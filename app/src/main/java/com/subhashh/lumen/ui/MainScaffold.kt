@@ -213,7 +213,7 @@ private fun MainState.Scaffold(
     }
     val monthsList = rememberLazyListState()
     val yearsList = rememberLazyListState()
-    SideEffect { transition.fitCells = gridStyle == com.subhashh.lumen.ui.library.GridStyle.AspectRatio }
+    SideEffect { transition.fitCells = (!gallery || openCollection != null) && gridStyle == com.subhashh.lumen.ui.library.GridStyle.AspectRatio }
 
     val utilities = remember(library, trash, pick, material) {
         MediaCollections.utilities(context, library.orEmpty(), trash).filter {
@@ -292,8 +292,10 @@ private fun MainState.Scaffold(
             .let { if (gallery) LibrarySort.Date.apply(it, true) else sort.apply(it, sortDescending) }
     }
     val administrativeMedia = cachedAdministrativePhotos(library, gallery || searching)
-    val cities by produceState(emptyList<GalleryPlace>(), administrativeMedia) {
-        value = withContext(Dispatchers.Default) { cityGroups(administrativeMedia) }
+    val cities by key(administrativeMedia) {
+        produceState(emptyList<GalleryPlace>()) {
+            value = withContext(Dispatchers.Default) { cityGroups(administrativeMedia) }
+        }
     }
     val appFolders = remember(folders, albumSettings.created) {
         val managed = albumSettings.created.toSet()
@@ -318,10 +320,12 @@ private fun MainState.Scaffold(
     }
     val timelinePlaces = timelinePlaces(administrativeMedia, libraryItems, gallery)
     val discoverActive = gallery && tab == LumenTab.Discover && !searching && settingsPage == null && openCollection == null
-    val memories by produceState(emptyList<GalleryMemory>(), gallery, library, cities, people, documentItems) {
-        if (gallery && library != null) value = withContext(Dispatchers.Default) {
-            buildMemories(context, library, cities, people, documentItems)
-        } else value = emptyList()
+    val memories by key(gallery, library, cities, people, documentItems) {
+        produceState(emptyList<GalleryMemory>()) {
+            if (gallery && library != null) value = withContext(Dispatchers.Default) {
+                buildMemories(context, library, cities, people, documentItems)
+            }
+        }
     }
     LaunchedEffect(memoryRequest, discoverActive, library, cities, people, documentItems) {
         val description = memoryRequest ?: return@LaunchedEffect
@@ -329,13 +333,21 @@ private fun MainState.Scaffold(
             memoryRequest = null
             return@LaunchedEffect
         }
-        val found = withContext(Dispatchers.Default) {
-            describedMemory(context, description, library.orEmpty(), cities, people, documentItems)
+        val found = try {
+            withContext(Dispatchers.Default) {
+                describedMemory(context, description, library.orEmpty(), cities, people, documentItems)
+            }
+        } catch (error: kotlinx.coroutines.CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            null
         }
         memoryRequest = null
         memory = found
         memoryFailed = found == null
     }
+    val locked = AppLock.locked
+    LaunchedEffect(locked) { if (locked) memory = null }
     LaunchedEffect(library, memory) {
         val active = memory ?: return@LaunchedEffect
         val stamps = withContext(Dispatchers.Default) {
@@ -362,7 +374,7 @@ private fun MainState.Scaffold(
             CollectionKeys.Library -> libraryItems
             AllPhotosAlbum -> library.orEmpty().asReversed()
             DateAlbum -> searchDate?.photos(library.orEmpty().asReversed(), java.time.ZoneId.systemDefault()).orEmpty()
-            EditPhotosAlbum -> library.orEmpty().asReversed().filterNot { it.isVideo }
+            CutoutAlbum, EditPhotosAlbum -> library.orEmpty().asReversed().filterNot { it.isVideo }
             EditVideosAlbum -> library.orEmpty().asReversed().filter { it.isVideo }
             CameraAlbum -> cameraItems
             RecordingsAlbum -> recordings
@@ -491,7 +503,7 @@ private fun MainState.Scaffold(
     val years = remember(libraryItems) { periods(context, libraryItems, byYear = true) }
     // A new filter starts at its newest item, like opening the Library.
     // Also out of onboarding: the newest photos are the ones it showed, so they're on screen.
-    LaunchedEffect(filter, sort, sortDescending, entrance) {
+    LaunchedEffect(filter, sort, sortDescending, entrance, gallery) {
         if (libraryItems.isNotEmpty()) libraryGrid.scrollToItem(if (chronological) librarySections.entries.lastIndex else 0)
     }
     // Years / Months only make sense oldest-first by date; any other order goes back to All.
@@ -681,7 +693,7 @@ private fun MainState.Scaffold(
     val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     // Material's Photos page has no title over it: the grid starts right under the top buttons.
-    val gridPadding = PaddingValues(top = statusTop + (if (gallery) 66.dp else if (material) 64.dp else 96.dp), bottom = navBottom + 96.dp)
+    val gridPadding = PaddingValues(top = statusTop + (if (material) 64.dp else 96.dp), bottom = navBottom + 96.dp)
 
     // Grow the tapped photo out of its cell, then build the viewer behind it before revealing,
     // so the viewer's setup cost never stutters the animation.
@@ -699,6 +711,7 @@ private fun MainState.Scaffold(
             viewerReturn = null
             viewerSource = null
         }
+        if (key == CollectionKeys.Search) searchViewerItems = itemsOf(key)
         viewerSession++
         // Reduce Motion: the viewer just appears, no flight out of the cell.
         if (reduceMotion) {

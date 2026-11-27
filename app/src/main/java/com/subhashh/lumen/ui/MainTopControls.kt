@@ -5,6 +5,8 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.result.IntentSenderRequest
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
@@ -129,7 +131,7 @@ internal fun BoxScope.MainTopControls(
             }
             Column(fieldPosition.padding(horizontal = 16.dp, vertical = 8.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                SearchField(
+                    SearchField(
                     backdrop = backdrop,
                     query = searchQuery,
                     onQueryChange = { searchQuery = it },
@@ -143,7 +145,7 @@ internal fun BoxScope.MainTopControls(
                 }
                 }
                 if (searchQuery.isNotBlank() && pick == null) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         for (source in SearchSourceFilter.entries) {
                             FilterChip(
                                 selected = searchFilter == source,

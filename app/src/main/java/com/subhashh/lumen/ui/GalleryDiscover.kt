@@ -57,6 +57,7 @@ import com.subhashh.lumen.data.edit.PhotoFilter
 import com.subhashh.lumen.ui.icons.LumenIcons
 import com.subhashh.lumen.ui.theme.Lumen
 
+internal const val CutoutAlbum = "cn-cutout"
 internal const val EditPhotosAlbum = "cn-edit-photos"
 internal const val EditVideosAlbum = "cn-edit-videos"
 
@@ -150,7 +151,10 @@ internal fun GalleryDiscover(
                     DiscoverTool(R.string.phase4_edit_photos, LumenIcons.Edit, Modifier.weight(1f)) { onCollection(EditPhotosAlbum) }
                     DiscoverTool(R.string.phase4_edit_videos, LumenIcons.Video, Modifier.weight(1f)) { onCollection(EditVideosAlbum) }
                 }
-                DiscoverTool(R.string.phase4_motion_and_cutout, LumenIcons.Repeat, Modifier.fillMaxWidth()) { onCollection(MotionAlbum) }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    DiscoverTool(R.string.phase4_motion, LumenIcons.Repeat, Modifier.weight(1f)) { onCollection(MotionAlbum) }
+                    DiscoverTool(R.string.phase4_cutout, LumenIcons.Crop, Modifier.weight(1f)) { onCollection(CutoutAlbum) }
+                }
             }
         }
         if (preview != null) item("filter") {

@@ -2,8 +2,7 @@ package com.subhashh.lumen.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.Crossfade
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.LinearEasing
+import android.os.SystemClock
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -23,6 +22,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -46,6 +46,7 @@ import com.subhashh.lumen.R
 import com.subhashh.lumen.ui.icons.LumenIcons
 import com.subhashh.lumen.ui.theme.LocalMotion
 import com.subhashh.lumen.ui.theme.Lumen
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -56,7 +57,7 @@ internal fun GalleryMemoryPlayer(memory: GalleryMemory, onClose: () -> Unit) {
     var index by remember(memory) { mutableIntStateOf(0) }
     var playing by remember(memory) { mutableStateOf(true) }
     var ended by remember(memory) { mutableStateOf(false) }
-    val fraction = remember(memory, index) { Animatable(0f) }
+    val fraction = remember(memory, index) { mutableFloatStateOf(0f) }
     val decode = remember(memory, index) { mutableIntStateOf(0) }
     val item = memory.items[index]
     val reduce = LocalMotion.current.reduce
@@ -77,8 +78,13 @@ internal fun GalleryMemoryPlayer(memory: GalleryMemory, onClose: () -> Unit) {
     LaunchedEffect(memory, index, playing) {
         if (!playing) return@LaunchedEffect
         val loaded = withTimeoutOrNull(5500) { snapshotFlow { decode.intValue }.first { it != 0 } }
-        val remaining = if (loaded == 1) ((1f - fraction.value) * SlideMs).toInt() else 180
-        fraction.animateTo(1f, tween(remaining, easing = LinearEasing))
+        if (loaded == 1) {
+            val started = SystemClock.elapsedRealtime() - (fraction.floatValue * SlideMs).toLong()
+            while (fraction.floatValue < 1f) {
+                delay(if (reduce) 100 else 40)
+                fraction.floatValue = ((SystemClock.elapsedRealtime() - started).toFloat() / SlideMs).coerceAtMost(1f)
+            }
+        } else delay(180)
         if (index < memory.items.lastIndex) show(index + 1) else {
             playing = false
             ended = true
@@ -99,7 +105,7 @@ internal fun GalleryMemoryPlayer(memory: GalleryMemory, onClose: () -> Unit) {
                 },
                 contentDescription = null,
                 modifier = Modifier.fillMaxSize().graphicsLayer {
-                    val zoom = if (reduce) 1f else 1f + 0.035f * progress.value
+                    val zoom = if (reduce) 1f else 1f + 0.035f * progress.floatValue
                     scaleX = zoom
                     scaleY = zoom
                 },
@@ -108,6 +114,7 @@ internal fun GalleryMemoryPlayer(memory: GalleryMemory, onClose: () -> Unit) {
                 onError = { load.intValue = -1 },
             )
         }
+        if (decode.intValue == -1) Text(stringResource(R.string.phase4_memory_issue), color = muted, modifier = Modifier.align(Alignment.Center))
         Row(
             Modifier.fillMaxWidth().align(Alignment.TopCenter).padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -121,7 +128,7 @@ internal fun GalleryMemoryPlayer(memory: GalleryMemory, onClose: () -> Unit) {
         ) {
             Text(stringResource(R.string.phase4_memory_position, index + 1, memory.items.size), color = muted)
             LinearProgressIndicator(
-                progress = { (index + fraction.value) / memory.items.size },
+                progress = { (index + fraction.floatValue) / memory.items.size },
                 modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
                 color = Color(0xFFFF898B),
                 trackColor = Color(0xFF3B3D47),
