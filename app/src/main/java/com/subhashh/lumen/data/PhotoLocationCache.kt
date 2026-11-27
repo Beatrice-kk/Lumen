@@ -46,13 +46,13 @@ internal class PhotoLocationCache(
             """CREATE TABLE positions (uri TEXT PRIMARY KEY NOT NULL, store_version TEXT NOT NULL,
                 modified INTEGER NOT NULL, bytes INTEGER NOT NULL, latitude REAL, longitude REAL)""",
         )
-        db.execSQL("CREATE TABLE IF NOT EXISTS scanned_location_folders (uri TEXT PRIMARY KEY NOT NULL)")
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
 
     override fun onOpen(db: SQLiteDatabase) {
         super.onOpen(db)
+        db.execSQL("CREATE TABLE IF NOT EXISTS scanned_location_folders (uri TEXT PRIMARY KEY NOT NULL)")
         db.execSQL(
             """CREATE TABLE IF NOT EXISTS folder_positions (uri TEXT PRIMARY KEY NOT NULL, store_version TEXT NOT NULL,
                modified INTEGER NOT NULL, bytes INTEGER NOT NULL, latitude REAL, longitude REAL, source_tree TEXT NOT NULL)""",

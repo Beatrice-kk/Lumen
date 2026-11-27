@@ -114,6 +114,23 @@ class PhotoLocationCacheTest {
         }
     }
 
+    @Test fun legacyLocationDatabaseCanInitializeFolderRecoveryWithoutLosingLocations() = runBlocking<Unit> {
+        val tree = DocumentsContract.buildTreeDocumentUri("com.android.externalstorage.documents", "primary:DCIM/Test")
+        val folders = listOf(checkNotNull(LocationFolder.fromUri(tree)))
+        PhotoLocationCache(context, { true }, { "volume" }, folderGrants = { folders }) {
+            MediaLocation.fromCoordinates(0.0, 0.0)
+        }.use { cache ->
+            cache.scan(listOf(first)) { _, _ -> }
+            cache.writableDatabase.execSQL("DROP TABLE scanned_location_folders")
+        }
+        PhotoLocationCache(context, { true }, { "volume" }, folderGrants = { folders }).use { cache ->
+            assertEquals(0, cache.recoverFolders(listOf(first), incremental = true) {}.candidates)
+            assertEquals(1, cache.recoverFolders(listOf(first)) {}.existing)
+            assertEquals(1, cache.recoverFolders(listOf(first), incremental = true) {}.candidates)
+            assertEquals(GeoPoint(0.0, 0.0), cache.cachedPosition(first))
+        }
+    }
+
     private fun item(id: Long) = MediaItem(
         id, Uri.parse("content://media/external/images/media/$id"), "image/jpeg", false,
         1, 0, false, "DCIM/Test/", 1, "Test", 1, 1, 1, "$id.jpg", 7L,
