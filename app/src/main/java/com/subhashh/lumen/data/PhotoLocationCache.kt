@@ -8,6 +8,7 @@ import android.database.sqlite.SQLiteOpenHelper
 import android.net.Uri
 import android.provider.MediaStore
 import java.io.File
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
@@ -98,27 +99,35 @@ internal class PhotoLocationCache(
                 var done = 0
                 var failures = 0
                 onProgress(done, pending)
-                for (item in items) {
-                    ensureActive()
-                    val key = cacheKey(item)
-                    val known = records[key]?.takeIf { it.matches(item) }
-                    if (known != null) {
-                        known.point?.let { located += LocatedMedia(item, it) }
-                        continue
+                try {
+                    for (item in items) {
+                        ensureActive()
+                        val key = cacheKey(item)
+                        val known = records[key]?.takeIf { it.matches(item) }
+                        if (known != null) {
+                            known.point?.let { located += LocatedMedia(item, it) }
+                            continue
+                        }
+                        if (!canRead()) return@withLock PhotoLocationSnapshot(emptyList(), items.size)
+                        val location = readLocation(item)
+                        if (location.status == LocationStatus.Available || location.status == LocationStatus.Absent) {
+                            batch[key] = Record(item.modified, item.size, location.point)
+                            location.point?.let { located += LocatedMedia(item, it) }
+                        } else {
+                            failures++
+                        }
+                        done++
+                        if (done % 32 == 0 || done == pending) {
+                            if (version != null) save(version, batch)
+                            batch.clear()
+                            onProgress(done, pending)
+                        }
                     }
-                    val location = readLocation(item)
-                    if (location.status == LocationStatus.Available || location.status == LocationStatus.Absent) {
-                        batch[key] = Record(item.modified, item.size, location.point)
-                        location.point?.let { located += LocatedMedia(item, it) }
-                    } else {
-                        failures++
+                } catch (error: CancellationException) {
+                    if (version != null && batch.isNotEmpty() && canRead()) {
+                        runCatching { save(version, batch) }
                     }
-                    done++
-                    if (done % 32 == 0 || done == pending) {
-                        if (version != null) save(version, batch)
-                        batch.clear()
-                        onProgress(done, pending)
-                    }
+                    throw error
                 }
                 // Rows outside the current library are never queried by the UI. Prune them on an
                 // explicit refresh, along with caches for detached volumes or MediaStore resets.

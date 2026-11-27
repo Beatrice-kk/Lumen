@@ -3,6 +3,7 @@ package com.subhashh.lumen.data
 import android.content.Context
 import android.util.LruCache
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -55,6 +56,19 @@ object PlaceLookup {
     internal suspend fun chineseAdmin(context: Context, point: GeoPoint): ChinaPlaces.Name? =
         withContext(Dispatchers.Default) {
             if (ChinaPlaces.covers(point)) chinaTable(context).find(point) else null
+        }
+
+    internal suspend fun groupChineseMedia(context: Context, media: List<LocatedMedia>): List<AdministrativePhotos> =
+        withContext(Dispatchers.Default) {
+            if (media.none { ChinaPlaces.covers(it.point) }) return@withContext emptyList()
+            val index = chinaTable(context)
+            val grouped = LinkedHashMap<ChinaPlaces.Name, MutableList<LocatedMedia>>()
+            for (photo in media) {
+                ensureActive()
+                val name = index.find(photo.point) ?: continue
+                grouped.getOrPut(name, ::ArrayList).add(photo)
+            }
+            grouped.map { (name, photos) -> AdministrativePhotos(name, photos) }
         }
 
     internal suspend fun localOutlines(context: Context, point: GeoPoint): String? =

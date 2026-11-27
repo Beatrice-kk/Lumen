@@ -1,6 +1,7 @@
 package com.subhashh.lumen.data
 
 import android.content.ContentUris
+import android.content.ContextWrapper
 import android.net.Uri
 import android.os.ParcelFileDescriptor
 import android.os.Bundle
@@ -17,6 +18,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.FileInputStream
 import java.io.File
+import java.nio.file.Files
 import java.security.MessageDigest
 
 /** The public fixture set is installed separately under Pictures/LumenCN-Phase3-Public. */
@@ -71,6 +73,41 @@ class PhotoLocationDeviceTest {
 
     private fun hash(bytes: ByteArray): String =
         MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+
+    @Test fun cachesPublicLocationsAndMatchesChineseNamesAfterReopening() = runBlocking {
+        val photos = fixtures().filterNot { it.isVideo }
+        val temp = Files.createTempDirectory(context.cacheDir.toPath(), "public-locations-").toFile()
+        val isolated = object : ContextWrapper(context) {
+            override fun getNoBackupFilesDir(): File = temp
+        }
+        try {
+            PhotoLocationCache(isolated).use { cache ->
+                assertEquals(photos.size, cache.cached(photos).remaining)
+                assertEquals(4, cache.scan(photos) { _, _ -> }.located.size)
+            }
+            PhotoLocationCache(isolated).use { cache ->
+                val existing = cache.cached(photos)
+                assertEquals(0, existing.remaining)
+                val groups = PlaceLookup.groupChineseMedia(context, existing.located)
+                val queries = mapOf(
+                    "杭州" to "hangzhou-rotated.jpg",
+                    "杭州市" to "hangzhou-rotated.jpg",
+                    "浙江" to "hangzhou-rotated.jpg",
+                    "西湖区" to "hangzhou-rotated.jpg",
+                    "上海" to "shanghai-motion.jpg",
+                    "北京" to "beijing-public.jpg",
+                )
+                for ((query, file) in queries) {
+                    assertEquals(listOf(file), groups.filter { it.name.matchesPlaceQuery(query) }
+                        .flatMap { it.photos }.map { it.item.name })
+                }
+                val removed = photos.filterNot { it.name == "hangzhou-rotated.jpg" }
+                assertEquals(3, cache.cached(removed).located.size)
+            }
+        } finally {
+            temp.deleteRecursively()
+        }
+    }
 
     @Test fun selectedPhotoNeverGuessesMissingGpsDirections() = runBlocking {
         val id = InstrumentationRegistry.getArguments().getString("selectedImageId")?.toLongOrNull()

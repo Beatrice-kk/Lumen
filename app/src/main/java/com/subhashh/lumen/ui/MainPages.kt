@@ -416,8 +416,8 @@ internal fun BoxScope.MainPages(
                     onlineMaps = prefs.showMaps,
                     initialCamera = placeCamera,
                     onCamera = { placeCamera = it },
-                    onOpen = { cluster ->
-                        placeMembers = cluster.members.associate { it.item.uri to it.item.modified }
+                    onOpen = { photos ->
+                        placeMembers = photos.associate { it.item.uri to it.item.modified }
                         openCollection = CollectionKeys.PlacePhotos
                     },
                     top = statusTop + 56.dp,

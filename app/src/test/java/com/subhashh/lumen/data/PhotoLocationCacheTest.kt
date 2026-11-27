@@ -3,6 +3,9 @@ package com.subhashh.lumen.data
 import android.content.Context
 import android.net.Uri
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.job
+import kotlinx.coroutines.launch
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -65,6 +68,29 @@ class PhotoLocationCacheTest {
             assertEquals(GeoPoint(2.0, 120.0), cache.scan(listOf(edited)) { _, _ -> }.located.single().point)
             volume = "after-reset"
             assertEquals(PhotoLocationSnapshot(emptyList(), 1), cache.cached(listOf(edited)))
+        }
+    }
+
+    @Test fun cancellationPersistsThePartialBatchAndResumesAfterReopening() = runBlocking {
+        var scan: Job? = null
+        val reads = mutableListOf<Long>()
+        val reader: (MediaItem) -> MediaLocation = {
+            reads += it.id
+            if (it == first) scan?.cancel()
+            MediaLocation.fromCoordinates(it.id.toDouble(), 120.0)
+        }
+        val visible = listOf(first, second)
+        PhotoLocationCache(context, { true }, { "volume" }, reader).use { cache ->
+            launch {
+                scan = coroutineContext.job
+                cache.scan(visible) { _, _ -> }
+            }.join()
+        }
+        PhotoLocationCache(context, { true }, { "volume" }, reader).use { cache ->
+            assertEquals(listOf(first), cache.cached(visible).located.map { it.item })
+            assertEquals(1, cache.cached(visible).remaining)
+            assertEquals(visible, cache.scan(visible) { _, _ -> }.located.map { it.item })
+            assertEquals(listOf(1L, 2L), reads)
         }
     }
 

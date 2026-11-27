@@ -1163,6 +1163,11 @@
     <string name="collections_places">Places</string>
     <string name="places_open_map">Browse photos by location</string>
     <string name="places_photos_here">Photos here</string>
+    <string name="places_by_area">By area</string>
+    <string name="places_province">Province</string>
+    <string name="places_city">City</string>
+    <string name="places_district">District</string>
+    <string name="places_no_admin_matches">No matching administrative areas.</string>
     <string name="places_scan">Scan photo locations</string>
     <string name="places_scan_description">Read GPS from photos and videos visible in your library. Location results are cached on this device.</string>
     <string name="places_location_needed">Allow access to media locations to see your photos on the map.</string>

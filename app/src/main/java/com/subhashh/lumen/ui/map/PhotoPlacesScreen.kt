@@ -6,6 +6,9 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -19,6 +22,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -57,6 +61,7 @@ import com.subhashh.lumen.data.LocatedMedia
 import com.subhashh.lumen.data.MediaItem
 import com.subhashh.lumen.data.PhotoLocationCache
 import com.subhashh.lumen.data.PhotoLocationSnapshot
+import com.subhashh.lumen.data.PlaceLookup
 import com.subhashh.lumen.data.hasMediaLocationPermission
 import com.subhashh.lumen.ui.components.pressable
 import com.subhashh.lumen.ui.theme.LocalDarkTheme
@@ -82,7 +87,7 @@ internal fun PhotoPlacesScreen(
     onlineMaps: Boolean,
     initialCamera: CameraPosition?,
     onCamera: (CameraPosition) -> Unit,
-    onOpen: (PhotoCluster) -> Unit,
+    onOpen: (List<LocatedMedia>) -> Unit,
     top: Dp,
     bottom: Dp,
 ) {
@@ -128,8 +133,9 @@ private fun PlacesContent(
     onlineMaps: Boolean,
     initialCamera: CameraPosition?,
     onCamera: (CameraPosition) -> Unit,
-    onOpen: (PhotoCluster) -> Unit,
+    onOpen: (List<LocatedMedia>) -> Unit,
 ) {
+    var listing by remember { mutableStateOf(false) }
     var request by remember { mutableIntStateOf(0) }
     var scanning by remember { mutableStateOf<Pair<Int, Int>?>(null) }
     var failed by remember { mutableStateOf(false) }
@@ -158,6 +164,9 @@ private fun PlacesContent(
         PlacesMessage(body) {
             if (progress != null || (result == null && !failed)) {
                 CircularProgressIndicator()
+                if (progress != null) TextButton(onClick = { request = 0 }) {
+                    Text(stringResource(R.string.common_cancel))
+                }
             } else if (failed || (result?.remaining ?: 0) > 0) {
                 Button(onClick = { request++ }) { Text(stringResource(R.string.places_scan)) }
             }
@@ -165,7 +174,16 @@ private fun PlacesContent(
         return
     }
     Column(Modifier.fillMaxSize()) {
-        PlacesMap(result.located, onlineMaps, initialCamera, onCamera, onOpen, Modifier.fillMaxWidth().weight(1f))
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(selected = !listing, onClick = { listing = false }, label = { Text(stringResource(R.string.viewer_map)) })
+            FilterChip(selected = listing, onClick = { listing = true }, label = { Text(stringResource(R.string.places_by_area)) })
+        }
+        val region = Modifier.fillMaxWidth().weight(1f)
+        if (listing) {
+            PlacesList(result.located, onOpen, region)
+        } else {
+            PlacesMap(result.located, onlineMaps, initialCamera, onCamera, { onOpen(it.members) }, region)
+        }
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -177,7 +195,9 @@ private fun PlacesContent(
                 else -> pluralStringResource(R.plurals.places_photo_count, result.located.size, result.located.size)
             }
             Text(status, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-            if ((result.remaining > 0 || failed) && progress == null) {
+            if (progress != null) {
+                TextButton(onClick = { request = 0 }) { Text(stringResource(R.string.common_cancel)) }
+            } else if (result.remaining > 0 || failed) {
                 TextButton(onClick = { request++ }) { Text(stringResource(R.string.places_scan)) }
             }
         }
@@ -190,6 +210,72 @@ private fun PlacesMessage(message: String, action: @Composable () -> Unit) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Text(message, textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant)
             action()
+        }
+    }
+}
+
+private enum class AreaLevel(val title: Int) {
+    Province(R.string.places_province), City(R.string.places_city), District(R.string.places_district),
+}
+
+private val municipalities = setOf("北京市", "天津市", "上海市", "重庆市")
+
+@Composable
+private fun PlacesList(photos: List<LocatedMedia>, onOpen: (List<LocatedMedia>) -> Unit, modifier: Modifier) {
+    val context = LocalContext.current
+    var level by remember { mutableStateOf(AreaLevel.City) }
+    val groups by key(photos) {
+        produceState<List<com.subhashh.lumen.data.AdministrativePhotos>?>(null) {
+            value = try {
+                PlaceLookup.groupChineseMedia(context, photos)
+            } catch (_: java.io.IOException) {
+                emptyList()
+            }
+        }
+    }
+    val rows = remember(groups, level) {
+        val buckets = LinkedHashMap<String, MutableList<LocatedMedia>>()
+        for ((name, items) in groups.orEmpty()) {
+            val path = when (level) {
+                AreaLevel.Province -> listOf(name.province)
+                AreaLevel.City -> when {
+                    name.city.isNotEmpty() -> listOf(name.city, name.province)
+                    name.province in municipalities -> listOf(name.province)
+                    else -> emptyList()
+                }
+                AreaLevel.District -> if (name.county.isNotEmpty()) listOf(name.county, name.city, name.province) else emptyList()
+            }
+            val title = path.filter(String::isNotEmpty).distinct().joinToString(" · ")
+            if (title.isNotEmpty()) buckets.getOrPut(title, ::ArrayList).addAll(items)
+        }
+        buckets.entries.sortedWith(compareByDescending<Map.Entry<String, List<LocatedMedia>>> { it.value.size }.thenBy { it.key })
+    }
+    Column(modifier.padding(horizontal = 16.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            for (option in AreaLevel.entries) {
+                FilterChip(selected = level == option, onClick = { level = option },
+                    label = { Text(stringResource(option.title)) })
+            }
+        }
+        if (groups == null) {
+            CircularProgressIndicator(Modifier.align(Alignment.CenterHorizontally).padding(16.dp))
+        } else if (rows.isEmpty()) {
+            Text(stringResource(R.string.places_no_admin_matches), Modifier.padding(vertical = 16.dp))
+        } else {
+            LazyColumn(Modifier.fillMaxWidth()) {
+                items(rows, key = { it.key }) { (title, media) ->
+                    Row(
+                        Modifier.fillMaxWidth().pressable({ onOpen(media) }, pressedScale = 0.98f)
+                            .padding(vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                        Spacer(Modifier.size(8.dp))
+                        Text(pluralStringResource(R.plurals.places_photo_count, media.size, media.size),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
         }
     }
 }
