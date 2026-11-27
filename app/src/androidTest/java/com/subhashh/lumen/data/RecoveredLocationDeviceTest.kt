@@ -29,8 +29,13 @@ class RecoveredLocationDeviceTest {
         val located = PhotoLocationCache(context).use { it.cached(visible).located }
         val recovered = located.filter { it.item.uri.toString() in saved }
         assertTrue("Expected visible restored positions", recovered.size >= 20)
-        val samples = recovered.filterIndexed { index, _ -> index % (recovered.size / 20) == 0 }.take(20)
         val folders = LocationFolder.granted(context)
+        val samples = recovered.groupBy { (item, _) ->
+            val folder = folders.firstOrNull { it.includes(item.relativePath) }
+            folder?.uri to item.isVideo
+        }.values.flatMap { group ->
+            group.filterIndexed { index, _ -> index % (group.size / 20).coerceAtLeast(1) == 0 }.take(20)
+        }
         var motionPhotos = 0
         var videos = 0
         for ((item, point) in samples) {
