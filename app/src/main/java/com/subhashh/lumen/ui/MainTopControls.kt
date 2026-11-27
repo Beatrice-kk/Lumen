@@ -169,6 +169,14 @@ internal fun BoxScope.MainTopControls(
             }
         }
 
+        if (gallery && openCollection == CollectionKeys.PlacePhotos && !searching && !viewerOpen && !selecting && !inSettings) {
+            GlassTextButton(
+                backdrop = backdrop,
+                text = stringResource(R.string.phase4_map),
+                onClick = { closeCollection(CollectionKeys.Places) },
+                modifier = Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(12.dp),
+            )
+        }
         if (openCollection == CollectionKeys.RecentlyDeleted && tab == LumenTab.Collections && trash.isNotEmpty() &&
             !selecting && !viewerOpen && !searching && settingsPage == null && pick == null
         ) {
@@ -461,7 +469,7 @@ internal fun BoxScope.MainTopControls(
                             mergeFrom = null
                         }
                         CollectionKeys.hiddenFolderId(openCollection.orEmpty()) != null -> openCollection = CollectionKeys.Hidden
-                        openCollection == CollectionKeys.PlacePhotos -> closeCollection(CollectionKeys.Places)
+                        openCollection == CollectionKeys.PlacePhotos && placeTitle == null -> closeCollection(CollectionKeys.Places)
                         CollectionKeys.personId(openCollection) != null && personFromPeople -> closeCollection(CollectionKeys.People)
                         else -> closeCollection(null)
                     }

@@ -1,6 +1,9 @@
 package com.subhashh.lumen.data
 
 import android.content.Context
+import android.util.LruCache
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import androidx.exifinterface.media.ExifInterface
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -18,18 +21,28 @@ internal object MotionPhotos {
             (legacyOffset.find(xmp)?.groupValues?.get(1)?.toLongOrNull() ?: 0) > 0
     }
 
-    suspend fun canPlay(context: Context, item: MediaItem): Boolean = withContext(Dispatchers.IO) {
+    private data class Stamp(val uri: android.net.Uri, val modified: Long, val size: Long)
+    private val results = LruCache<Stamp, Boolean>(4096)
+    private val reads = Semaphore(2)
+
+    suspend fun canPlay(context: Context, item: MediaItem): Boolean {
         if (item.isVideo || item.mimeType != "image/jpeg" || item.uri.scheme !in listOf("content", "file")) {
-            return@withContext false
+            return false
         }
-        try {
-            context.contentResolver.openInputStream(item.uri)?.use {
-                canPlayJpeg(ExifInterface(it).getAttribute(ExifInterface.TAG_XMP))
-            } == true
-        } catch (_: IOException) {
-            false
-        } catch (_: SecurityException) {
-            false
+        val stamp = Stamp(item.uri, item.modified, item.size)
+        results.get(stamp)?.let { return it }
+        return reads.withPermit {
+            results.get(stamp) ?: withContext(Dispatchers.IO) {
+                try {
+                    (context.contentResolver.openInputStream(item.uri)?.use {
+                        canPlayJpeg(ExifInterface(it).getAttribute(ExifInterface.TAG_XMP))
+                    } == true).also { results.put(stamp, it) }
+                } catch (_: IOException) {
+                    false
+                } catch (_: SecurityException) {
+                    false
+                }
+            }
         }
     }
 }

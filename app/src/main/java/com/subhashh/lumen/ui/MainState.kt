@@ -81,6 +81,7 @@ internal class MainState(
     /** Collection open inside the Collections tab, if any. */
     var openCollection by openCollectionState
     val photoLocationCache by lazy { com.subhashh.lumen.data.PhotoLocationCache(appContext) }
+    var placeTitle by mutableStateOf<String?>(null)
     var placeCamera by mutableStateOf<org.maplibre.android.camera.CameraPosition?>(null)
     var placeMembers by mutableStateOf<Map<android.net.Uri, Long>>(emptyMap())
     /** Settings pages pushed on the Collections tab: "settings", then "licenses". */
@@ -117,6 +118,7 @@ internal class MainState(
     var personFilter by mutableStateOf(LibraryFilter.All)
     var personSort by mutableStateOf(prefs.personSort)
     var personSortDescending by mutableStateOf(prefs.personSortDescending)
+    var galleryColumns by mutableIntStateOf(prefs.galleryColumns)
     var gridColumns by mutableIntStateOf(prefs.gridColumns)
     var searchColumns by mutableIntStateOf(prefs.searchColumns)
     var albumColumns by mutableIntStateOf(prefs.albumColumns)

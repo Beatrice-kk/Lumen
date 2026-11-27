@@ -23,6 +23,9 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.produceState
+import androidx.compose.material3.TextButton
+import com.subhashh.lumen.data.MotionPhotos
 import com.subhashh.lumen.ui.selection.dragToSelect
 import com.subhashh.lumen.ui.components.pinchColumns
 import com.subhashh.lumen.ui.images.version
@@ -124,6 +127,9 @@ fun LibraryScreen(
      * tapped, unlike [hero]); [contentPadding]'s top should leave room for it.
      */
     topContent: (@Composable (Modifier) -> Unit)? = null,
+    initialScroll: Boolean = true,
+    galleryTimeline: Boolean = false,
+    dayLocation: (Long) -> Pair<String, () -> Unit>? = { null },
 ) {
     val context = LocalContext.current
     val grid = sections ?: remember(items) { GridSections.of(context, items, SectionMode.None) }
@@ -139,7 +145,7 @@ fun LibraryScreen(
     // load — later refreshes (a deletion, returning to the app) must keep the scroll position.
     var scrolledToNewest by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(items.isNotEmpty()) {
-        if (items.isNotEmpty() && !scrolledToNewest) {
+        if (initialScroll && items.isNotEmpty() && !scrolledToNewest) {
             gridState.scrollToItem(if (startAtEnd) entries.lastIndex else 0)
             scrolledToNewest = true
         }
@@ -221,7 +227,16 @@ fun LibraryScreen(
             ) { i ->
                 val entry = entries[i]
                 if (entry is GridEntry.Header) {
-                    SectionHeader(entry.label)
+                    val location = dayLocation(entry.key)
+                    if (galleryTimeline) {
+                        Row(
+                            Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 10.dp, bottom = 3.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(entry.label, style = Lumen.type.sectionTitle.copy(fontSize = 18.sp), modifier = Modifier.weight(1f))
+                            if (location != null) TextButton(onClick = location.second) { Text(location.first) }
+                        }
+                    } else SectionHeader(entry.label)
                     return@items
                 }
                 val cell = entry as GridEntry.Cell
@@ -234,6 +249,7 @@ fun LibraryScreen(
                     square = mosaic == null,
                     showDuration = columns <= 5,
                     selected = selection?.let { item.id in it },
+                    showMotion = galleryTimeline,
                     onClick = click@{
                         if (longPressActive[0]) return@click
                         val current = selection
@@ -322,6 +338,7 @@ internal fun Thumbnail(
     selected: Boolean?,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    showMotion: Boolean = false,
 ) {
     val context = LocalContext.current
     // Selected cells shrink a little inside their slot, like iOS.
@@ -380,6 +397,14 @@ internal fun Thumbnail(
                 contentScale = if (fit) ContentScale.Fit else ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),
             )
+            if (showMotion && item.mimeType == "image/jpeg") {
+                val motion by produceState(false, item.version) { value = MotionPhotos.canPlay(context, item) }
+                if (motion) Icon(
+                    LumenIcons.Repeat, stringResource(R.string.phase4_motion), tint = Color.White,
+                    modifier = Modifier.align(Alignment.TopStart).padding(5.dp).size(14.dp)
+                        .background(Color.Black.copy(alpha = 0.5f), CircleShape),
+                )
+            }
             if (item.mimeType == "image/gif") {
                 // GIFs play in their cells, like Fossify and Aves: decoded at cell size over the
                 // cached still, which stays visible until the first frame is ready.

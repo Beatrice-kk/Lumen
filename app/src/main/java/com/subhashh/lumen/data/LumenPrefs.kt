@@ -37,6 +37,10 @@ class LumenPrefs(context: Context) {
         set(value) = prefs.edit { putString(KeyGridStyle, value.name) }
 
     /** Grid columns, shared by the Library and albums. */
+    var galleryColumns: Int
+        get() = prefs.getInt("cn_gallery_columns", 4)
+        set(value) = prefs.edit { putInt("cn_gallery_columns", value) }
+
     var gridColumns: Int
         get() = prefs.getInt(KeyColumns, 5)
         set(value) = prefs.edit { putInt(KeyColumns, value) }

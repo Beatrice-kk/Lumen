@@ -144,6 +144,7 @@ internal fun BoxScope.MainPages(
     collectionsPage: @Composable (Modifier) -> Unit,
     peoplePage: @Composable (Modifier) -> Unit,
     people: List<Pair<com.subhashh.lumen.ai.Person, MediaItem>>,
+    timelinePlaces: Map<Long, GalleryPlace>,
     /** Material: the page Back leads to, and the pages behind that; and the gesture taking us there. */
     previous: PageNav?,
     trail: List<PageNav>,
@@ -332,8 +333,8 @@ internal fun BoxScope.MainPages(
                         onStopShowing = viewModel::stopShowing,
                     )
                 }
-                nav.tab == LumenTab.Discover -> Box(Modifier.fillMaxSize())
-                nav.tab == LumenTab.Library -> com.subhashh.lumen.ui.library.IndexShelf(
+                nav.tab == LumenTab.Discover && nav.openCollection == null -> Box(Modifier.fillMaxSize())
+                nav.tab == LumenTab.Library && nav.openCollection == null -> com.subhashh.lumen.ui.library.IndexShelf(
                     open = indexOpen && material && pick == null && selection == null,
                     top = gridPadding.calculateTopPadding(),
                     onClose = { indexOpen = false },
@@ -348,9 +349,25 @@ internal fun BoxScope.MainPages(
                                 pick == null -> selection = it
                             }
                         },
-                        gridStyle = gridStyle,
-                        columns = gridColumns,
-                        onColumnsChange = onGridColumns,
+                        gridStyle = if (gallery) com.subhashh.lumen.ui.library.GridStyle.Square else gridStyle,
+                        columns = if (gallery) galleryColumns else gridColumns,
+                        onColumnsChange = if (gallery) { count ->
+                            galleryColumns = count
+                            prefs.galleryColumns = count
+                        } else onGridColumns,
+                        initialScroll = !gallery,
+                        galleryTimeline = gallery,
+                        dayLocation = { day ->
+                            timelinePlaces[day]?.let { place ->
+                                val label = if (place.otherCities == 0) place.title
+                                    else context.getString(R.string.phase4_more_places, place.title, place.otherCities)
+                                label to {
+                                    placeTitle = place.title
+                                    placeMembers = place.photos.associate { it.item.uri to it.item.modified }
+                                    openCollection = CollectionKeys.PlacePhotos
+                                }
+                            }
+                        },
                         emptyText = stringResource(filter.emptyText),
                         startAtEnd = chronological,
                         // Material's Photos page has no title (its selection bar says how many); picking still names what's wanted.
@@ -416,12 +433,13 @@ internal fun BoxScope.MainPages(
                 nav.openCollection == CollectionKeys.Places -> com.subhashh.lumen.ui.map.PhotoPlacesScreen(
                     library = library,
                     cache = photoLocationCache,
-                    active = openCollection == CollectionKeys.Places && tab == LumenTab.Collections &&
+                    active = openCollection == CollectionKeys.Places && (gallery || tab == LumenTab.Collections) &&
                         settingsPage == null && !searching,
                     onlineMaps = prefs.showMaps,
                     initialCamera = placeCamera,
                     onCamera = { placeCamera = it },
                     onOpen = { photos ->
+                        placeTitle = null
                         placeMembers = photos.associate { it.item.uri to it.item.modified }
                         openCollection = CollectionKeys.PlacePhotos
                     },
@@ -453,7 +471,8 @@ internal fun BoxScope.MainPages(
                         val items = if (isOpen) openItems ?: itemsOf(key) else itemsOf(key)
                         LibraryScreen(
                             title = pickTitle(pick, picked.size) ?: selection?.takeIf { !material }?.let { selectionTitle(selectedItems) }
-                                ?: stringResource(R.string.places_photos_here).takeIf { key == CollectionKeys.PlacePhotos }
+                                ?: (placeTitle ?: stringResource(R.string.places_photos_here)).takeIf { key == CollectionKeys.PlacePhotos }
+                                ?: stringResource(R.string.phase4_date_all).takeIf { key == CollectionKeys.Library }
                                 ?: personOf(key)?.let { it.name ?: stringResource(R.string.main_add_name) }
                                 ?: CollectionKeys.documentQuery(key)?.let { query ->
                                     com.subhashh.lumen.ui.collections.DocumentKinds.firstOrNull { it.second == query }?.let { stringResource(it.first) }

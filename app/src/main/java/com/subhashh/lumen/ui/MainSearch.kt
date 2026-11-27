@@ -53,6 +53,7 @@ internal fun MainState.searchResults(
     folders: List<MediaCollection>,
     people: List<Pair<com.subhashh.lumen.ai.Person, MediaItem>>,
     allPeople: List<Pair<com.subhashh.lumen.ai.Person, MediaItem>>,
+    administrativeMedia: List<com.subhashh.lumen.data.AdministrativePhotos>,
 ): SearchResults {
     // Search: an index rebuilt off the main thread whenever the library changes, queried on
     // every keystroke (a few ms). The previous results stay up while the next ones compute.
@@ -66,26 +67,6 @@ internal fun MainState.searchResults(
     } }
     // "Quoted phrases": only items whose read text or caption has exactly that, like Google Photos.
     val queryPhrases = remember(searchQuery) { com.subhashh.lumen.ai.QueryParts.phrases(searchQuery) }
-    var locationAllowed by remember { androidx.compose.runtime.mutableStateOf(hasMediaLocationPermission(context)) }
-    androidx.lifecycle.compose.LifecycleResumeEffect(Unit) {
-        locationAllowed = hasMediaLocationPermission(context)
-        onPauseOrDispose { locationAllowed = false }
-    }
-    val folderLocations by photoLocationCache.folderChanges.collectAsState()
-    val administrativeMedia by key(searching, library, locationAllowed, folderLocations) {
-        produceState(emptyList<com.subhashh.lumen.data.AdministrativePhotos>()) {
-            if (!searching || !locationAllowed || library == null) return@produceState
-            value = try {
-                PlaceLookup.groupChineseMedia(context, photoLocationCache.cached(library).located)
-            } catch (error: CancellationException) {
-                throw error
-            } catch (_: java.io.IOException) {
-                emptyList()
-            } catch (_: android.database.sqlite.SQLiteException) {
-                emptyList()
-            }
-        }
-    }
     val locationMatches by key(administrativeMedia, searchQuery, queryPhrases) {
         produceState(emptyList<MediaItem>()) {
             val query = searchQuery.trim()

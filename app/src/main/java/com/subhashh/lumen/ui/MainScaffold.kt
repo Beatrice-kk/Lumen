@@ -284,12 +284,14 @@ private fun MainState.Scaffold(
         if (albumSettings.created.any { it in real }) updateAlbums { it.copy(created = it.created.filterNot(real::contains)) }
     }
     // The Library tab is filtered by the ≡ menu; the viewer and selection page through the same list.
-    val libraryItems = remember(library, filter, sort, sortDescending) {
+    val libraryItems = remember(library, filter, sort, sortDescending, gallery) {
         library.orEmpty()
-            .let { all -> if (filter == LibraryFilter.All) all else all.filter(filter::matches) }
-            .let { sort.apply(it, sortDescending) }
+            .let { all -> if (gallery || filter == LibraryFilter.All) all else all.filter(filter::matches) }
+            .let { if (gallery) LibrarySort.Date.apply(it, true) else sort.apply(it, sortDescending) }
     }
-    val search = searchResults(library, folders, people, allPeople)
+    val administrativeMedia = cachedAdministrativePhotos(library, gallery || searching)
+    val timelinePlaces = timelinePlaces(administrativeMedia, libraryItems, gallery)
+    val search = searchResults(library, folders, people, allPeople, administrativeMedia)
     val searchSections = search.searchSections
     val smartPending = search.smartPending
     val personMatches = search.personMatches
@@ -299,13 +301,13 @@ private fun MainState.Scaffold(
     val rememberSearch = search.rememberSearch
     val smartSuggestions = search.smartSuggestions
     val searchGrid = rememberLazyGridState()
-    LaunchedEffect(searchQuery) { searchGrid.scrollToItem(0) }
+    LaunchedEffect(searchQuery, searchFilter) { searchGrid.scrollToItem(0) }
     // Pages that open with a cover across the top start at the top, so by date the newest
     // photos come first, right under it.
     val coverPageDescending = sort == LibrarySort.Date || sortDescending
     val itemsOf = { key: String ->
         when (key) {
-            CollectionKeys.Library -> libraryItems
+            CollectionKeys.Library -> if (gallery && openCollection == CollectionKeys.Library) library.orEmpty().asReversed() else libraryItems
             CollectionKeys.PlacePhotos -> if (com.subhashh.lumen.data.hasMediaLocationPermission(context)) {
                 sort.apply(library.orEmpty().filter { placeMembers[it.uri] == it.modified }, sortDescending)
             } else emptyList()
@@ -336,7 +338,9 @@ private fun MainState.Scaffold(
         curvedEdge = prefs.curvedEdge
     }
     val gridSectionMode = if (sort == LibrarySort.Date) sectionMode else SectionMode.None
-    val librarySections = remember(libraryItems, gridSectionMode) { GridSections.of(context, libraryItems, gridSectionMode) }
+    val librarySections = remember(libraryItems, gridSectionMode, gallery) {
+        GridSections.of(context, libraryItems, if (gallery) SectionMode.Days else gridSectionMode)
+    }
     /** The open album's photos and their headers, shared by its grid and the viewer's close flight. */
     val openItems = remember(documentItems, openCollection, library, trash, hidden, hiddenUnlocked, sort, sortDescending, allPeople, personFilter, personSort, personSortDescending, placeMembers) {
         openCollection?.takeIf { it != CollectionKeys.Hidden }?.let(itemsOf)
@@ -450,7 +454,7 @@ private fun MainState.Scaffold(
             viewerSource = null
         }
     }
-    val inCollection = tab == LumenTab.Collections && openCollection != null && !searching
+    val inCollection = (gallery || tab == LumenTab.Collections) && openCollection != null && !searching
     // Settings opens from either tab and covers it; Back returns to where it was opened.
     val inSettings = settingsPage != null && !searching
     // Back goes up one level: a sub-page to its category, a category to Settings, Settings out.
@@ -476,7 +480,7 @@ private fun MainState.Scaffold(
     /** Where Back leads from an open collection: a folder inside Hidden steps back to Hidden's list, not out of it. */
     val collectionParent = { key: String? ->
         when {
-            key == CollectionKeys.PlacePhotos -> CollectionKeys.Places
+            key == CollectionKeys.PlacePhotos && placeTitle == null -> CollectionKeys.Places
             CollectionKeys.hiddenFolderId(key.orEmpty()) != null -> CollectionKeys.Hidden
             CollectionKeys.personId(key) != null && personFromPeople -> CollectionKeys.People
             else -> null
@@ -517,6 +521,10 @@ private fun MainState.Scaffold(
         if (animated) openCollection = target else closeCollection(target)
     }
     PageBack(enabled = inSettings && !viewerOpen, gesture = pageBack) { popSettings() }
+    PageBack(enabled = gallery && tab == LumenTab.Library && zoomLevel != ZoomLevel.All &&
+        !viewerOpen && !inCollection && !inSettings && !searching, gesture = null) {
+        zoomLevel = if (zoomLevel == ZoomLevel.Years) ZoomLevel.All else ZoomLevel.Years
+    }
 
     val endSelection = {
         selection = null
@@ -526,8 +534,8 @@ private fun MainState.Scaffold(
     val selectableKey = when {
         // Search's results, once something is typed (not while picking for another app).
         searching -> if (searchQuery.isNotBlank() && pick == null) CollectionKeys.Search else null
-        tab == LumenTab.Library && zoomLevel == ZoomLevel.All -> CollectionKeys.Library
-        tab == LumenTab.Library -> null
+        tab == LumenTab.Library && openCollection == null && zoomLevel == ZoomLevel.All -> CollectionKeys.Library
+        tab == LumenTab.Library && openCollection == null -> null
         // Hidden's top level is a list of folders, not photos.
         openCollection == CollectionKeys.Hidden || openCollection == CollectionKeys.Places -> null
         else -> openCollection
@@ -696,7 +704,7 @@ private fun MainState.Scaffold(
                     }
                 },
             ) {
-            MainPages(this@Scaffold, pick, library, allItems, excluded, hidden, hiddenAll, hiddenFolderList, utilities, folders, libraryItems, librarySections, openItems, collectionSections, months, years, selectedItems, searchSections, searchAlbums, personMatches, unnamedSubject, smartPending, search.sourceStatus, search.chineseSearchRequiresAccurate, smartSuggestions, searchSuggestions, chronological, scrollLabel, statusTop, navBottom, gridPadding, heroHeight, libraryGrid, collectionGrid, hiddenGrid, searchGrid, monthsList, yearsList, zoomBarScroll, transition, coverTransition, activity, exportLauncher, favoritesLauncher, importLauncher, itemsOf, personOf, heroWithLabel, setPicked, onGridColumns, onAlbumColumns, rememberSearch, toast, needsAllFiles, openHidden, openViewer, collectionsPage, peoplePage, people, previousNav, navTrail, coverOpen && !searching && settingsPage == null, backGesture)
+            MainPages(this@Scaffold, pick, library, allItems, excluded, hidden, hiddenAll, hiddenFolderList, utilities, folders, libraryItems, librarySections, openItems, collectionSections, months, years, selectedItems, searchSections, searchAlbums, personMatches, unnamedSubject, smartPending, search.sourceStatus, search.chineseSearchRequiresAccurate, smartSuggestions, searchSuggestions, chronological, scrollLabel, statusTop, navBottom, gridPadding, heroHeight, libraryGrid, collectionGrid, hiddenGrid, searchGrid, monthsList, yearsList, zoomBarScroll, transition, coverTransition, activity, exportLauncher, favoritesLauncher, importLauncher, itemsOf, personOf, heroWithLabel, setPicked, onGridColumns, onAlbumColumns, rememberSearch, toast, needsAllFiles, openHidden, openViewer, collectionsPage, peoplePage, people, timelinePlaces, previousNav, navTrail, coverOpen && !searching && settingsPage == null, backGesture)
             }
             if (!coverTransition.overViewer) CoverTransitionOverlay(coverTransition)
         }
