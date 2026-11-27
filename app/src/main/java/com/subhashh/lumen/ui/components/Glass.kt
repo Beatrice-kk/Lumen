@@ -1,6 +1,9 @@
 package com.subhashh.lumen.ui.components
 
 import android.os.Build
+import androidx.compose.foundation.background
+import androidx.compose.ui.draw.clip
+import com.subhashh.lumen.ui.theme.Lumen
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -39,6 +42,10 @@ fun Modifier.glass(
 ): Modifier {
     val colors = LocalGlassColors.current
     // Material 3 Expressive: no glass at all, a solid tonal surface with a soft shadow.
+    if (Lumen.flyme) {
+        val flat = if (shape == CircleShape) Lumen.shapes.field else shape
+        return clip(flat).background(colors.tint)
+    }
     if (LocalStyle.current.material) return materialSurface(colors.tint, shape)
     val setting = LocalGlass.current
     // Liquid Glass off: solid, fully opaque; Android 11 (no blur) keeps its near-opaque tint.

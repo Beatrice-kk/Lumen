@@ -176,12 +176,16 @@ private fun MainState.Scaffold(
         }
     }
     /** Oldest first by date: the order Years / Months and "newest at the bottom" are built on. */
-    val chronological = sort == LibrarySort.Date && !sortDescending
+    val gallery = com.subhashh.lumen.ui.theme.Lumen.flyme && pick == null
+    val chronological = !gallery && sort == LibrarySort.Date && !sortDescending
     val material = com.subhashh.lumen.ui.theme.Lumen.material
     // Until an order is chosen it follows the style (newest first in Material): take it up on a change.
     LaunchedEffect(material) { sortDescending = prefs.sortDescending }
     /** Years and Months: for Lumen's own style, oldest first by date. The Material style has neither. */
-    val zoomable = chronological && !material
+    val zoomable = gallery || (chronological && !material)
+    LaunchedEffect(gallery) {
+        if (!gallery && tab == LumenTab.Discover) tab = LumenTab.Library
+    }
     val onGridColumns = { columns: Int ->
         gridColumns = columns
         prefs.gridColumns = columns
@@ -603,7 +607,7 @@ private fun MainState.Scaffold(
     val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     // Material's Photos page has no title over it: the grid starts right under the top buttons.
-    val gridPadding = PaddingValues(top = statusTop + (if (material) 64.dp else 96.dp), bottom = navBottom + 96.dp)
+    val gridPadding = PaddingValues(top = statusTop + (if (gallery) 66.dp else if (material) 64.dp else 96.dp), bottom = navBottom + 96.dp)
 
     // Grow the tapped photo out of its cell, then build the viewer behind it before revealing,
     // so the viewer's setup cost never stutters the animation.
@@ -664,6 +668,7 @@ private fun MainState.Scaffold(
                 searching -> "search"
                 settingsPage != null -> settingsPage
                 tab == LumenTab.Library -> "library"
+                tab == LumenTab.Discover -> "discover"
                 coverKey != null -> null
                 else -> openCollection ?: "collections"
             }
@@ -714,7 +719,16 @@ private fun MainState.Scaffold(
             animationSpec = if (tabBarHidden) snap() else tween(durationMillis = 220),
             label = "tabBarAlpha",
         )
-        run {
+        if (gallery) {
+            if (!tabBarHidden && !searching && !inCollection) {
+                GalleryTabBar(tab, onSelect = { target ->
+                    if (target != tab) {
+                        openCollection = null
+                        tab = target
+                    }
+                }, modifier = Modifier.align(Alignment.BottomCenter))
+            }
+        } else {
             GlassTabBar(
                 backdrop = backdrop,
                 enabled = !tabBarHidden,

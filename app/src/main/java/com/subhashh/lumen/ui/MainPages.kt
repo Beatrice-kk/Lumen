@@ -155,6 +155,7 @@ internal fun BoxScope.MainPages(
         // A page is drawn for a [PageNav], not for "where the app is now": in the Material style
         // the page to go back to is drawn too, under the one on top.
         val material = com.subhashh.lumen.ui.theme.Lumen.material
+        val gallery = com.subhashh.lumen.ui.theme.Lumen.flyme && pick == null
         val page: @Composable (PageNav) -> Unit = { nav ->
             when {
                 nav.searching -> SearchScreen(
@@ -331,6 +332,7 @@ internal fun BoxScope.MainPages(
                         onStopShowing = viewModel::stopShowing,
                     )
                 }
+                nav.tab == LumenTab.Discover -> Box(Modifier.fillMaxSize())
                 nav.tab == LumenTab.Library -> com.subhashh.lumen.ui.library.IndexShelf(
                     open = indexOpen && material && pick == null && selection == null,
                     top = gridPadding.calculateTopPadding(),
@@ -352,7 +354,7 @@ internal fun BoxScope.MainPages(
                         emptyText = stringResource(filter.emptyText),
                         startAtEnd = chronological,
                         // Material's Photos page has no title (its selection bar says how many); picking still names what's wanted.
-                        showHeader = !material || pick != null,
+                        showHeader = (!material && !gallery) || pick != null,
                         showMonth = sort == LibrarySort.Date,
                         scrollLabel = scrollLabel,
                         sections = librarySections,
@@ -381,7 +383,7 @@ internal fun BoxScope.MainPages(
                                 listState = if (level == ZoomLevel.Years) yearsList else monthsList,
                                 contentPadding = gridPadding,
                                 emptyText = stringResource(filter.emptyText),
-                                showHeader = !com.subhashh.lumen.ui.theme.Lumen.material,
+                                showHeader = !material && !gallery,
                                 onOpen = { period ->
                                     if (level == ZoomLevel.Years) {
                                         zoomLevel = ZoomLevel.Months

@@ -169,10 +169,10 @@ class LumenPrefs(context: Context) {
 
     /** Settings → Appearance → Style: Lumen's own look, or Material 3 Expressive. */
     var designStyle: DesignStyle
-        get() = prefs.getString(KeyDesignStyle, null)
+        get() = prefs.getString(KeyCnDesignStyle, null)
             ?.let { name -> DesignStyle.entries.firstOrNull { it.name == name } }
-            ?: DesignStyle.Lumen
-        set(value) = prefs.edit { putString(KeyDesignStyle, value.name) }
+            ?: DesignStyle.Flyme
+        set(value) = prefs.edit { putString(KeyCnDesignStyle, value.name) }
 
     /** Material's accent colour as ARGB; null takes the wallpaper's (Android 12+) or Lumen's blue. */
     var materialAccent: Int?
@@ -475,6 +475,7 @@ class LumenPrefs(context: Context) {
         const val KeyCovers = "album_covers"
         const val KeyCreated = "created_albums"
         const val KeyAppearance = "appearance"
+        const val KeyCnDesignStyle = "cn_design_style"
         const val KeyDesignStyle = "design_style"
         const val KeyMaterialAccent = "material_accent"
         const val KeyMaterialPalette = "material_palette"

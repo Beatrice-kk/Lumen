@@ -69,7 +69,7 @@ internal fun MaterialTabBar(
                 .padding(8.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            LumenTab.entries.forEach { tab ->
+            LumenTab.original.forEach { tab ->
                 val current = tab == selected
                 TabPill(
                     icon = if (current) tab.selectedIcon else tab.icon,

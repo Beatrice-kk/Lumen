@@ -1,5 +1,8 @@
 package com.subhashh.lumen.ui.search
 
+import androidx.compose.foundation.background
+import androidx.compose.ui.draw.clip
+import com.subhashh.lumen.ui.theme.Lumen
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -63,13 +66,13 @@ fun SearchField(
             onAutoFocused()
         }
     }
-    val shape = RoundedCornerShape(50)
+    val shape = if (Lumen.flyme) Lumen.shapes.field else RoundedCornerShape(50)
     val fontSize = if (com.subhashh.lumen.ui.theme.Lumen.material) 16.sp else 17.sp
     Row(
         modifier
             .fillMaxWidth()
-            .height(if (com.subhashh.lumen.ui.theme.Lumen.material) 60.dp else 48.dp)
-            .glass(backdrop, shape = shape)
+            .height(if (Lumen.material) 60.dp else 48.dp)
+            .then(if (Lumen.flyme) Modifier.clip(shape).background(Lumen.colors.field) else Modifier.glass(backdrop, shape = shape))
             .padding(start = 16.dp, end = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -88,7 +91,7 @@ fun SearchField(
             contentAlignment = Alignment.CenterStart,
         ) {
             if (query.isEmpty()) {
-                Text(stringResource(R.string.main_search_field_hint), color = colors.contentSecondary, fontSize = fontSize, maxLines = 1)
+                Text(stringResource(if (Lumen.flyme) R.string.phase4_search_hint else R.string.main_search_field_hint), color = colors.contentSecondary, fontSize = fontSize, maxLines = 1)
             }
             BasicTextField(
                 value = query,

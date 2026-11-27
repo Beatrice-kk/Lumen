@@ -234,7 +234,9 @@ fun LumenTheme(
     // to the other with everything they remember, instead of being thrown away and rebuilt.
     val currentContent by rememberUpdatedState(content)
     val screens = remember { movableContentOf { currentContent() } }
-    val scheme = if (!material) {
+    val scheme = if (style.flyme) {
+        remember(darkTheme) { galleryScheme(darkTheme) }
+    } else if (!material) {
         if (darkTheme) DarkScheme else LightScheme
     } else {
         remember(style.accent, style.palette, style.pureBlack, darkTheme, context) {
@@ -243,12 +245,16 @@ fun LumenTheme(
     }
     CompositionLocalProvider(
         LocalGlassColors provides when {
-            material -> materialGlass(scheme)
+            material || style.flyme -> materialGlass(scheme)
             darkTheme -> DarkGlass
             else -> LightGlass
         },
         LocalDarkTheme provides darkTheme,
-        LocalLumenColors provides if (material) materialColors(scheme) else lumenColors(darkTheme),
+        LocalLumenColors provides when {
+            style.flyme -> materialColors(scheme).copy(groupedPage = scheme.background, groupOnPage = scheme.surface, sheet = scheme.surface)
+            material -> materialColors(scheme)
+            else -> lumenColors(darkTheme)
+        },
         LocalLumenShapes provides if (material) MaterialStyleShapes else LumenStyleShapes,
     ) {
         if (material) {
@@ -285,4 +291,24 @@ private fun WithType(type: LumenType, content: @Composable () -> Unit) {
 fun AlwaysDark(content: @Composable () -> Unit) {
     // Always through the theme, so the screen keeps its state if the phone's theme flips while it's open.
     LumenTheme(darkTheme = LocalStyle.current.material || LocalDarkTheme.current, content = content)
+}
+
+private fun galleryScheme(dark: Boolean): ColorScheme {
+    val page = Color(if (dark) 0xFF17181C else 0xFFF4F5F7)
+    val card = Color(if (dark) 0xFF22242A else 0xFFFFFFFF)
+    val ink = Color(if (dark) 0xFFF1F1F3 else 0xFF181B23)
+    val muted = Color(if (dark) 0xFFB3B5BF else 0xFF656A78)
+    val field = Color(if (dark) 0xFF2D3039 else 0xFFE9EBF0)
+    val accent = Color(if (dark) 0xFFFF898B else 0xFFBF323D)
+    val base = if (dark) DarkScheme else LightScheme
+    return base.copy(
+        background = page, onBackground = ink,
+        surface = card, onSurface = ink, surfaceVariant = field, onSurfaceVariant = muted,
+        surfaceDim = page, surfaceBright = card, surfaceContainerLowest = page,
+        surfaceContainerLow = card, surfaceContainer = card, surfaceContainerHigh = card,
+        surfaceContainerHighest = field, outline = muted, outlineVariant = field,
+        surfaceTint = accent, primary = accent, onPrimary = if (dark) Color.Black else Color.White,
+        primaryContainer = Color(if (dark) 0xFF48282D else 0xFFFFE3E5), onPrimaryContainer = ink,
+        secondary = muted, secondaryContainer = field, onSecondaryContainer = ink,
+    )
 }

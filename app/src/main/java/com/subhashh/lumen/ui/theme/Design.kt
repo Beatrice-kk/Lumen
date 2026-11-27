@@ -24,6 +24,7 @@ import com.subhashh.lumen.R
 enum class DesignStyle(@StringRes val labelRes: Int) {
     Lumen(R.string.app_style_lumen),
     Material(R.string.app_style_material),
+    Flyme(R.string.phase4_style),
 }
 
 /**
@@ -56,6 +57,7 @@ class StyleSetting(
     val onPureBlack: (Boolean) -> Unit = {},
 ) {
     val material: Boolean get() = current == DesignStyle.Material
+    val flyme: Boolean get() = current == DesignStyle.Flyme
 }
 
 val LocalStyle = staticCompositionLocalOf { StyleSetting(DesignStyle.Lumen) }
@@ -144,6 +146,9 @@ object Lumen {
         @Composable @ReadOnlyComposable get() = LocalLumenShapes.current
     val type: LumenType
         @Composable @ReadOnlyComposable get() = LocalLumenType.current
+
+    val flyme: Boolean
+        @Composable @ReadOnlyComposable get() = LocalStyle.current.flyme
 
     /** Drawing in Material 3 Expressive. */
     val material: Boolean

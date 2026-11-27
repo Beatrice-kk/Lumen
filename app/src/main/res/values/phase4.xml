@@ -5,4 +5,12 @@
     <string name="phase4_visual_model">Install a Smart Search model to search image content.</string>
     <string name="phase4_visual_index">Image search is waiting for indexed photos.</string>
     <string name="phase4_ocr_model">Install the text recognition model to search text in photos.</string>
+    <string name="phase4_style">Lumen CN</string>
+    <string name="phase4_discover">Discover</string>
+    <string name="phase4_photos">Photos</string>
+    <string name="phase4_albums">Albums</string>
+    <string name="phase4_search_hint">People, things, and places</string>
+    <string name="phase4_browse_dates">Browse by date</string>
+    <string name="phase4_date_all">All dates</string>
+    <string name="phase4_manage_albums">Manage albums</string>
 </resources>

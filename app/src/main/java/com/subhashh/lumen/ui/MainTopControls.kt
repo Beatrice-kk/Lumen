@@ -84,6 +84,7 @@ internal fun BoxScope.MainTopControls(
     closeCollection: (String?) -> Unit,
 ) {
     val material = com.subhashh.lumen.ui.theme.Lumen.material
+    val gallery = com.subhashh.lumen.ui.theme.Lumen.flyme && pick == null
     with(s) {
         if (selecting && !viewerOpen) {
             val albums = albumSelection
@@ -118,6 +119,17 @@ internal fun BoxScope.MainTopControls(
             )
         }
 
+        if (gallery && !viewerOpen && !selecting && !searching && !inSettings && !inCollection) {
+            GalleryToolbar(
+                onSearch = {
+                    searchQuery = ""
+                    searchFilter = SearchSourceFilter.All
+                    focusSearch = false
+                    searching = true
+                },
+                modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding(),
+            )
+        }
         if (searching && !viewerOpen && !selecting) {
             val fieldPosition = if (material) {
                 Modifier.align(Alignment.BottomCenter).imePadding().navigationBarsPadding()
@@ -125,6 +137,7 @@ internal fun BoxScope.MainTopControls(
                 Modifier.align(Alignment.TopCenter).statusBarsPadding()
             }
             Column(fieldPosition.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
                 SearchField(
                     backdrop = backdrop,
                     query = searchQuery,
@@ -132,7 +145,12 @@ internal fun BoxScope.MainTopControls(
                     autoFocus = focusSearch,
                     onAutoFocused = { focusSearch = false },
                     onSubmit = { rememberSearch(searchQuery) },
+                    modifier = Modifier.weight(1f),
                 )
+                if (gallery) androidx.compose.material3.TextButton(onClick = { searching = false }) {
+                    Text(stringResource(R.string.common_cancel))
+                }
+                }
                 if (searchQuery.isNotBlank() && pick == null) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         for (source in SearchSourceFilter.entries) {
@@ -205,7 +223,7 @@ internal fun BoxScope.MainTopControls(
         if (material && tab == LumenTab.Library && !searching && selection == null && !viewerOpen && settingsPage == null && pick == null) {
             com.subhashh.lumen.ui.library.IndexStatus(open = indexOpen, onToggle = { indexOpen = !indexOpen })
         }
-        if (tab == LumenTab.Library && !searching && selection == null && !viewerOpen && settingsPage == null && pick == null) {
+        if (!gallery && tab == LumenTab.Library && !searching && selection == null && !viewerOpen && settingsPage == null && pick == null) {
             Row(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier
@@ -234,7 +252,7 @@ internal fun BoxScope.MainTopControls(
         // While an album's or person's cover flies, Collections' buttons go with the page under it.
         val coverFromPeople = CollectionKeys.personId(openCollection) != null && personFromPeople
         val coverOverCollections = coverTransition.flying && !coverFromPeople && !coverTransition.overViewer
-        if (tab == LumenTab.Collections && (openCollection == null || coverOverCollections) && settingsPage == null && !searching && !viewerOpen && !selecting && pick == null) {
+        if (!gallery && tab == LumenTab.Collections && (openCollection == null || coverOverCollections) && settingsPage == null && !searching && !viewerOpen && !selecting && pick == null) {
             val leaving = Modifier.graphicsLayer {
                 val c = if (openCollection == null) 0f else coverTransition.chrome()
                 alpha = 1f - c

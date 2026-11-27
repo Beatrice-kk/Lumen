@@ -56,11 +56,24 @@ import com.subhashh.lumen.R
 
 enum class LumenTab(@StringRes val label: Int) {
     Library(R.string.main_library),
-    Collections(R.string.main_collections);
+    Collections(R.string.main_collections),
+    Discover(R.string.phase4_discover);
 
     // Read each time, not kept: the icon set follows the style.
-    val icon: ImageVector get() = if (this == Library) LumenIcons.Library else LumenIcons.Collections
-    val selectedIcon: ImageVector get() = if (this == Library) LumenIcons.LibraryFilled else LumenIcons.CollectionsFilled
+    val icon: ImageVector get() = when (this) {
+        Library -> LumenIcons.Library
+        Collections -> LumenIcons.Collections
+        Discover -> LumenIcons.SlideTransition
+    }
+    val selectedIcon: ImageVector get() = when (this) {
+        Library -> LumenIcons.LibraryFilled
+        Collections -> LumenIcons.CollectionsFilled
+        Discover -> icon
+    }
+
+    companion object {
+        val original = listOf(Library, Collections)
+    }
 }
 
 /**
@@ -205,7 +218,7 @@ private fun MorphingTabs(
 ) {
     val p = morph.coerceIn(0f, 1.05f)
     val t = morph.coerceIn(0f, 1f)
-    val tabsWidth = TabWidth * LumenTab.entries.size + TabSpacing * (LumenTab.entries.size - 1) + 8.dp
+    val tabsWidth = TabWidth * LumenTab.original.size + TabSpacing * (LumenTab.original.size - 1) + 8.dp
     val zoomWidth = zoomItemWidth * ZoomLevel.entries.size + TabSpacing * (ZoomLevel.entries.size - 1) + 8.dp
     val capsuleWidth = lerp(tabsWidth, Bar, t)
     // Emerges as a circle centred under the tab circle, then slides out to its own spot.
@@ -301,11 +314,11 @@ private fun MorphingTabs(
                     .graphicsLayer { alpha = (1f - t * 2f).coerceIn(0f, 1f) }
                     .liquidPillDrag(
                         state = tabPill,
-                        count = LumenTab.entries.size,
+                        count = LumenTab.original.size,
                         stepPx = { tabGeometry.stepPx },
                         enabled = { enabled && selected != null && morph < 0.5f },
                         onCross = { haptics.performHapticFeedback(HapticFeedbackType.SegmentTick) },
-                        onSelect = { onSelect(LumenTab.entries[it]) },
+                        onSelect = { onSelect(LumenTab.original[it]) },
                     ),
                 contentAlignment = Alignment.CenterStart,
             ) {
@@ -314,7 +327,7 @@ private fun MorphingTabs(
                     horizontalArrangement = Arrangement.spacedBy(TabSpacing),
                     modifier = Modifier.layerBackdrop(tabRow),
                 ) {
-                    LumenTab.entries.forEach { tab ->
+                    LumenTab.original.forEach { tab ->
                         TabItem(
                             enabled = enabled && t < 0.5f,
                             // Outline normally, filled when selected — like iOS.
