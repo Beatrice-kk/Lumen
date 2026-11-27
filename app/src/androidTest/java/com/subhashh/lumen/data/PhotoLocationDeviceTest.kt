@@ -9,6 +9,8 @@ import android.provider.MediaStore
 import androidx.exifinterface.media.ExifInterface
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -107,6 +109,50 @@ class PhotoLocationDeviceTest {
                 assertEquals(0, cache.recoverFolders(visible) {}.recovered)
                 assertEquals(initial.first().point, cache.cachedPosition(initial.first().item))
                 assertNull(cache.cachedPosition(initial.first().item.copy(modified = 0)))
+            }
+        } finally {
+            temp.deleteRecursively()
+        }
+    }
+
+    @Test fun cancelledRecoveryKeepsCommittedResultsAndCanResumeAfterReopening() = runBlocking<Unit> {
+        val folders = LocationFolder.granted(context)
+        val exclusions = LumenPrefs(context).exclusions
+        val visible = MediaRepository(context).loadLibrary()
+            .filter { item -> !exclusions.covers(item) && folders.any { it.includes(item.relativePath) } }
+            .takeLast(96)
+        assertTrue("The device test requires more than one batch of authorized media", visible.size > 32)
+        val temp = Files.createTempDirectory(context.cacheDir.toPath(), "folder-cancel-").toFile()
+        val isolated = object : ContextWrapper(context) {
+            override fun getNoBackupFilesDir(): File = temp
+        }
+        try {
+            val partial = PhotoLocationCache(isolated).use { cache ->
+                val scan = launch {
+                    cache.recoverFolders(visible) { report ->
+                        if (report.processed >= 32) cancel()
+                    }
+                }
+                scan.join()
+                assertTrue(scan.isCancelled)
+                checkNotNull(cache.recoveryReport.value)
+            }
+            assertEquals(32, partial.processed)
+            assertTrue(partial.recovered > 0)
+            var effectiveFolders = folders
+            PhotoLocationCache(isolated, folderGrants = { effectiveFolders }).use { cache ->
+                assertEquals(partial.recovered, cache.cached(visible).located.size)
+                assertEquals(0, cache.recoverFolders(visible, incremental = true) {}.candidates)
+                val resumed = cache.recoverFolders(visible) {}
+                assertEquals(partial.recovered + partial.absent, resumed.existing)
+                assertEquals(visible.size, resumed.processed)
+                assertEquals(partial.recovered + resumed.recovered, cache.cached(visible).located.size)
+                effectiveFolders = emptyList()
+                assertTrue(cache.cached(visible).located.isEmpty())
+                assertEquals(0, cache.recoverFolders(visible, incremental = true) {}.candidates)
+                android.util.Log.i("LumenRecoveryLifecycle", "cancelledAfter=${partial.processed} " +
+                    "committed=${partial.recovered} resumed=${resumed.processed} reused=${resumed.existing} " +
+                    "newLocations=${resumed.recovered} unavailableGrantFiltersCache=true")
             }
         } finally {
             temp.deleteRecursively()
