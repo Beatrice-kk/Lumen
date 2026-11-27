@@ -34,26 +34,23 @@ class RecoveredLocationDeviceTest {
         }
         var motionPhotos = 0
         var videos = 0
+        var signedZeroMatches = 0
         for ((item, point) in samples) {
             val confirmed = folders.filter { it.includes(item.relativePath) }.any { folder ->
                 val uri = folder.document(item.relativePath, item.name) ?: return@any false
                 runCatching {
-                    if (item.isVideo) {
-                        if (readLocationFromUri(context, item, uri).point != point) false
-                        else { videos++; true }
-                    } else {
-                        val exif = openExif(context, uri)
-                        if (exif.readLocation().point != point) false
-                        else {
-                            if (MotionPhotos.canPlayJpeg(exif.getAttribute(ExifInterface.TAG_XMP))) motionPhotos++
-                            true
-                        }
-                    }
+                    val exif = if (item.isVideo) null else openExif(context, uri)
+                    val original = if (exif == null) readLocationFromUri(context, item, uri).point else exif.readLocation().point
+                    if (!point.sameCoordinates(original)) return@runCatching false
+                    if (point != original) signedZeroMatches++
+                    if (exif == null) videos++
+                    else if (MotionPhotos.canPlayJpeg(exif.getAttribute(ExifInterface.TAG_XMP))) motionPhotos++
+                    true
                 }.getOrDefault(false)
             }
             assertTrue("Recovered cached position differs from the selected original", confirmed)
             val normalItem = MediaDetailsLoader.load(context, item)
-            assertTrue("Normal photo details did not show the recovered position", normalItem.location == point)
+            assertTrue("Normal photo details did not show the recovered position", point.sameCoordinates(normalItem.location))
         }
         val groups = PlaceLookup.groupChineseMedia(context, recovered)
         assertTrue("Expected restored media in the local geographic index", groups.isNotEmpty())
@@ -63,7 +60,8 @@ class RecoveredLocationDeviceTest {
             groups.filter { it.name.matchesPlaceQuery(query) }.flatMap { it.photos }.contains(group.photos.first()))
         Log.i("LumenFolderAcceptance", "stored=${saved.size} visibleRestored=${recovered.size} totalVisibleLocations=${located.size} " +
             "checkedOriginalAndDetails=${samples.size} motion=$motionPhotos videos=$videos " +
-            "still=${samples.size - motionPhotos - videos} geographicGroups=${groups.size} geoQueryMatched=true")
+            "still=${samples.size - motionPhotos - videos} signedZeroMatches=$signedZeroMatches " +
+            "geographicGroups=${groups.size} geoQueryMatched=true")
     }
 
     @Test fun newCapturesAppearWithoutManualRecovery() = runBlocking<Unit> {
@@ -91,8 +89,8 @@ class RecoveredLocationDeviceTest {
                 } ?: continue
                 val point = exif.readLocation().point ?: continue
                 sourceGps++
-                if (item.uri.toString() !in saved || cache.cachedPosition(item) != point ||
-                    MediaDetailsLoader.load(context, item).location != point) continue
+                if (item.uri.toString() !in saved || !point.sameCoordinates(cache.cachedPosition(item)) ||
+                    !point.sameCoordinates(MediaDetailsLoader.load(context, item).location)) continue
                 restored++
                 if (MotionPhotos.canPlayJpeg(exif.getAttribute(ExifInterface.TAG_XMP))) motion++ else still++
                 checked += LocatedMedia(item, point)
@@ -115,4 +113,8 @@ class RecoveredLocationDeviceTest {
                 buildSet { while (it.moveToNext()) add(it.getString(0)) }
             }
         }
+
+    // SQLite may drop the sign of zero. Both encodings represent the same geographic position.
+    private fun GeoPoint.sameCoordinates(other: GeoPoint?): Boolean =
+        other != null && latitude == other.latitude && longitude == other.longitude
 }
