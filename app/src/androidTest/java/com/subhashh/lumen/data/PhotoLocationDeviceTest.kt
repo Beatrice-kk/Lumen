@@ -3,8 +3,10 @@ package com.subhashh.lumen.data
 import android.content.ContentUris
 import android.content.ContextWrapper
 import android.net.Uri
+import android.os.Debug
 import android.os.ParcelFileDescriptor
 import android.os.Bundle
+import android.os.SystemClock
 import android.provider.MediaStore
 import androidx.exifinterface.media.ExifInterface
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -153,6 +155,52 @@ class PhotoLocationDeviceTest {
                 android.util.Log.i("LumenRecoveryLifecycle", "cancelledAfter=${partial.processed} " +
                     "committed=${partial.recovered} resumed=${resumed.processed} reused=${resumed.existing} " +
                     "newLocations=${resumed.recovered} unavailableGrantFiltersCache=true")
+            }
+        } finally {
+            temp.deleteRecursively()
+        }
+    }
+
+    @Test fun measuresInitialRecoveryAndCachedRescans() = runBlocking<Unit> {
+        val folders = LocationFolder.granted(context)
+        val exclusions = LumenPrefs(context).exclusions
+        val visible = MediaRepository(context).loadLibrary()
+            .filter { item -> !exclusions.covers(item) && folders.any { it.includes(item.relativePath) } }
+            .takeLast(512)
+        assertTrue("The device test needs at least two batches of authorized media", visible.size >= 64)
+        val temp = Files.createTempDirectory(context.cacheDir.toPath(), "folder-performance-").toFile()
+        val isolated = object : ContextWrapper(context) {
+            override fun getNoBackupFilesDir(): File = temp
+        }
+        try {
+            PhotoLocationCache(isolated).use { cache ->
+                val fdPath = File("/proc/self/fd")
+                val initialPssKb = Debug.getPss()
+                val initialFds = fdPath.list()?.size
+                var largestSampledPssKb = initialPssKb
+                val start = SystemClock.elapsedRealtime()
+                val initial = cache.recoverFolders(visible) { report ->
+                    if (report.processed % 128 == 0) {
+                        largestSampledPssKb = maxOf(largestSampledPssKb, Debug.getPss())
+                    }
+                }
+                val coldMs = SystemClock.elapsedRealtime() - start
+                assertEquals(visible.size, initial.processed)
+                assertTrue(initial.recovered > 0)
+                val warmMs = List(3) {
+                    val warmStart = SystemClock.elapsedRealtime()
+                    val report = cache.recoverFolders(visible, incremental = true) {}
+                    val duration = SystemClock.elapsedRealtime() - warmStart
+                    assertEquals(visible.size, report.processed)
+                    assertEquals(initial.recovered + initial.absent, report.existing)
+                    assertEquals(0, report.recovered)
+                    duration
+                }
+                android.util.Log.i("LumenRecoveryPerformance", "items=${initial.processed} " +
+                    "recovered=${initial.recovered} cached=${initial.recovered + initial.absent} " +
+                    "freshCacheMs=$coldMs incrementalMs=$warmMs initialPssKb=$initialPssKb " +
+                    "largestSampledPssKb=$largestSampledPssKb finalPssKb=${Debug.getPss()} " +
+                    "initialFds=$initialFds finalFds=${fdPath.list()?.size}")
             }
         } finally {
             temp.deleteRecursively()
