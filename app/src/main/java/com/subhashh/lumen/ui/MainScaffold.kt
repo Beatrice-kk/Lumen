@@ -31,6 +31,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -107,6 +108,23 @@ private fun MainState.Scaffold(
     val loadedLibrary by viewModel.items.collectAsState()
     // A picker shows only the asked-for types, everywhere: grids, albums, search.
     val library = remember(loadedLibrary, pick) { pick?.let { p -> loadedLibrary?.filter(p::accepts) } ?: loadedLibrary }
+    var locationsForeground by remember { mutableStateOf(false) }
+    androidx.lifecycle.compose.LifecycleResumeEffect(Unit) {
+        locationsForeground = true
+        onPauseOrDispose { locationsForeground = false }
+    }
+    LaunchedEffect(library, locationsForeground, pick) {
+        if (pick == null && locationsForeground && library != null) {
+            kotlinx.coroutines.delay(750)
+            try {
+                photoLocationCache.recoverFolders(library, incremental = true) {}
+            } catch (error: kotlinx.coroutines.CancellationException) {
+                throw error
+            } catch (_: android.database.sqlite.SQLiteException) {
+                // The Places page still offers a user-initiated retry.
+            }
+        }
+    }
     /** A grid's selection changed to [ids]: update the picks from that grid, keep the others. */
     val setPicked = { ids: Set<Long>?, gridItems: List<MediaItem> ->
         val chosen = ids.orEmpty()

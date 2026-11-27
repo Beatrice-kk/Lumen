@@ -13,6 +13,9 @@ import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -32,12 +35,15 @@ internal class PhotoLocationCache(
     }
 
     private val write = Mutex()
+    private val recoveryChanges = MutableStateFlow(0L)
+    val folderChanges = recoveryChanges.asStateFlow()
 
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(
             """CREATE TABLE positions (uri TEXT PRIMARY KEY NOT NULL, store_version TEXT NOT NULL,
                 modified INTEGER NOT NULL, bytes INTEGER NOT NULL, latitude REAL, longitude REAL)""",
         )
+        db.execSQL("CREATE TABLE IF NOT EXISTS scanned_location_folders (uri TEXT PRIMARY KEY NOT NULL)")
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
@@ -73,10 +79,20 @@ internal class PhotoLocationCache(
 
     suspend fun recoverFolders(
         visible: List<MediaItem>,
+        incremental: Boolean = false,
         onProgress: (LocationRecoveryReport) -> Unit,
     ): LocationRecoveryReport = withContext(Dispatchers.IO) {
         write.withLock {
-            val folders = LocationFolder.granted(context)
+            if (!canRead()) return@withLock LocationRecoveryReport(0)
+            val granted = LocationFolder.granted(context)
+            if (granted.isEmpty()) return@withLock LocationRecoveryReport(0)
+            val folders = if (incremental) {
+                val initialized = readableDatabase.rawQuery("SELECT uri FROM scanned_location_folders", null).use {
+                    buildSet { while (it.moveToNext()) add(it.getString(0)) }
+                }
+                granted.filter { it.uri.toString() in initialized }
+            } else granted
+            if (folders.isEmpty()) return@withLock LocationRecoveryReport(0)
             val items = eligible(visible).filter { item -> folders.any { it.includes(item.relativePath) } }
             val version = mediaVersion()
             var report = LocationRecoveryReport(items.size)
@@ -151,6 +167,18 @@ internal class PhotoLocationCache(
             } catch (error: CancellationException) {
                 if (batch.isNotEmpty()) runCatching { flush() }
                 throw error
+            } finally {
+                if (report.recovered > 0 || report.absent > 0) recoveryChanges.update { it + 1 }
+            }
+            if (!incremental && canRead() && mediaVersion() == version) {
+                val grants = treeKeys()
+                transaction {
+                    for (folder in folders) {
+                        val key = folder.uri.toString()
+                        if (key in grants) insertWithOnConflict("scanned_location_folders", null,
+                            ContentValues().apply { put("uri", key) }, SQLiteDatabase.CONFLICT_IGNORE)
+                    }
+                }
             }
             report
         }

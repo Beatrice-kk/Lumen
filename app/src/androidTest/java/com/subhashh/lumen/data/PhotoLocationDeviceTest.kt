@@ -88,18 +88,22 @@ class PhotoLocationDeviceTest {
         }
         try {
             val initial = PhotoLocationCache(isolated).use { cache ->
-                val report = cache.recoverFolders(visible) {}
+                assertEquals(0, cache.recoverFolders(visible, incremental = true) {}.candidates)
+                val initialLibrary = visible.dropLast(1)
+                val report = cache.recoverFolders(initialLibrary) {}
                 android.util.Log.i("LumenFolderTest", report.toString())
-                assertEquals(visible.size, report.processed)
+                assertEquals(initialLibrary.size, report.processed)
                 assertTrue(report.recovered > 0)
-                val visibleIds = visible.map { it.id }.toSet()
-                cache.cached(visible).located.also {
+                val visibleIds = initialLibrary.map { it.id }.toSet()
+                cache.cached(initialLibrary).located.also {
                     assertEquals(report.recovered, it.size)
                     assertTrue(it.all { row -> row.item.id in visibleIds })
                 }
             }
             PhotoLocationCache(isolated).use { cache ->
                 assertEquals(initial, cache.cached(visible).located)
+                val incremental = cache.recoverFolders(visible, incremental = true) {}
+                assertEquals(1, incremental.recovered + incremental.absent)
                 assertEquals(0, cache.recoverFolders(visible) {}.recovered)
                 assertEquals(initial.first().point, cache.cachedPosition(initial.first().item))
                 assertNull(cache.cachedPosition(initial.first().item.copy(modified = 0)))

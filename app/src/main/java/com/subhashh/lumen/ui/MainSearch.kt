@@ -68,7 +68,8 @@ internal fun MainState.searchResults(
         locationAllowed = hasMediaLocationPermission(context)
         onPauseOrDispose { locationAllowed = false }
     }
-    val administrativeMedia by key(searching, library, locationAllowed) {
+    val folderLocations by photoLocationCache.folderChanges.collectAsState()
+    val administrativeMedia by key(searching, library, locationAllowed, folderLocations) {
         produceState(emptyList<com.subhashh.lumen.data.AdministrativePhotos>()) {
             if (!searching || !locationAllowed || library == null) return@produceState
             value = try {

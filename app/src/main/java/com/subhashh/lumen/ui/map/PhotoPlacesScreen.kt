@@ -29,6 +29,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -203,7 +204,8 @@ private fun PlacesContent(
         request = -1
         onRecoveryStarted()
     }
-    val snapshot by produceState<PhotoLocationSnapshot?>(null, request) {
+    val folderChanges by cache.folderChanges.collectAsState()
+    val snapshot by produceState<PhotoLocationSnapshot?>(null, request, folderChanges.takeIf { request == 0 }) {
         try {
             failed = false
             value = when {
